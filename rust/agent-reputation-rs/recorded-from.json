@@ -1,0 +1,33 @@
+{
+  "unit": "lib/agent_reputation.js",
+  "files": 2,
+  "fingerprint": "66afe38bd213b645",
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false,
+    "messages": false
+  },
+  "cases": 273,
+  "cases_hash": "26be6c6db74bff18",
+  "coverage": {
+    "lines": 829,
+    "reached": 246,
+    "files": [
+      {
+        "file": "lib/agent_reputation.js",
+        "lines": 451,
+        "reached": 138,
+        "missed": "83-85, 155-159, 161-163, 165-172, 174-189, 191-200, 202-213, 215-218, 220-237, 239-279, 281-293, 295-297, 299-313, 315-319, 321-323, 325-343, 345-372, 374-390, 392-401, 403-424, 426-443, 445-447, 449, 451-484, 486-487"
+      },
+      {
+        "file": "lib/circle_agent_wallet.js",
+        "lines": 378,
+        "reached": 108,
+        "missed": "34-41, 43-45, 49-51, 54-57, 61-63, 66-68, 80-97, 107-122, 124-159, 161-168, 178-183, 191-227, 234-252, 260-279, 286-302, 310-319, 323-336, 340-360, 372-387, 391-398"
+      }
+    ]
+  },
+  "generated": 273,
+  "dropped": 0,
+  "inapplicable": 0
+}

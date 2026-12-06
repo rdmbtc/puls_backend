@@ -1,0 +1,31 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "lib/kelly.js",
+  "language": "ts",
+  "kind": "wasm",
+  "crate_name": "kelly-wasm-rs",
+  "exports": [
+    {
+      "name": "computeKellySize",
+      "file": "lib/kelly.js",
+      "line": 22,
+      "params": [
+        {
+          "name": "arg0",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "{ shouldTrade: boolean, amountUsdc: number, kellyFraction: number, edgePct: number, reason: string }",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [],
+  "end_state": "replace"
+}

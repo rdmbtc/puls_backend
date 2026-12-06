@@ -1,0 +1,1 @@
+{"ok":true,"quote":{"sourceChain":"Base","sourceChainId":"base","cctpDomain":6,"amountSentUsdc":25,"bridgeFeeUsdc":0,"netReceivedUsdc":25,"destinationChain":"Arc Network","destinationAddress":"0x1234567890abcdef1234567890abcdef12345678","estimatedLatencySec":2,"speed":"Sub-second via Gateway / <20s CCTP","expiresAt":"[..]"}}

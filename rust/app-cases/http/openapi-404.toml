@@ -1,0 +1,20 @@
+[request]
+method = "GET"
+path = "/openapi/does-not-exist"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+access-control-expose-headers = "PAYMENT-REQUIRED"
+cache-control = "no-store"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+ratelimit-limit = "300"
+ratelimit-policy = "300;w=60"
+ratelimit-remaining = "244"
+ratelimit-reset = "60"
+vary = "Origin, Accept-Encoding"
+x-request-id = "[..]"

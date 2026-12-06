@@ -2,27 +2,27 @@
 
 ![Puls](https://raw.githubusercontent.com/rdmbtc/Puls/main/puls.png)
 
-**High-throughput autonomous engine and API server for [Puls](https://pulsmarket.tech) — the mobile-first prediction market built on [Arc™ Network](https://arc.network) where USDC is the native gas token.**
+**High-throughput pure-Rust autonomous engine and API server (Axum + Tokio + Alloy) for [Puls](https://pulsmarket.tech) — the mobile-first prediction market built on [Arc™ Network](https://arc.network) where USDC is the native gas token, with immutable AI trade proofs stored on [Walrus](https://walrus.xyz) via [Morse](https://morsecms.xyz) and anchored on-chain.**
 
-The Puls backend orchestrates the entire forecast economy: Circle Developer-Controlled Wallets (ERC-4337 Smart Contract Accounts), gasless on-chain trade execution on Arc Testnet, automated LMSR market deployment, Polymarket Gamma API synchronization, UMA Optimistic Oracle resolution, x402 nanopayment verification, and a self-sovereign 8-agent AI swarm operating 24/7.
+The Puls backend orchestrates the entire forecast economy: Circle Developer-Controlled Wallets (ERC-4337 Smart Contract Accounts), gasless on-chain trade execution on Arc Testnet, automated LMSR market deployment, Polymarket Gamma API synchronization, UMA Optimistic Oracle resolution, x402 nanopayment verification, Walrus decentralized storage proofs (`PulsWalrusRegistry.sol`), and a self-sovereign 8-agent AI swarm operating 24/7.
 
-🌐 **Live API:** [`api.pulsmarket.tech`](https://api.pulsmarket.tech) · 📊 **Live Stats:** [`api.pulsmarket.tech/api/stats`](https://api.pulsmarket.tech/api/stats)  
-📱 **Frontend App:** [pulsmarket.tech](https://pulsmarket.tech) · 📚 **Docs:** [docs.pulsmarket.tech](https://docs.pulsmarket.tech) (`llms.txt`)  
-🚀 **Quick Start:** `git clone https://github.com/rdmbtc/puls_backend.git && cd puls_backend && npm install && cp .env.example .env && node server.js`
+🌐 **Live API:** [`puls-api.mercenta.xyz`](https://puls-api.mercenta.xyz) · 📊 **Live Stats:** [`puls-api.mercenta.xyz/api/stats`](https://puls-api.mercenta.xyz/api/stats) · 🦭 **Walrus Proofs:** [`/api/proofs/recent`](https://puls-api.mercenta.xyz/api/proofs/recent)  
+📱 **Frontend App:** [app.pulsmarket.tech](https://app.pulsmarket.tech) ([pulsmarket.tech](https://pulsmarket.tech)) · 📚 **Docs:** [docs.pulsmarket.tech](https://docs.pulsmarket.tech) (`llms.txt`)  
+🚀 **Quick Start:** `git clone https://github.com/rdmbtc/puls_backend.git && cd puls_backend && cp .env.example .env && cargo run --release --manifest-path rust/app/Cargo.toml`
 
 <p>
-<a href="https://api.pulsmarket.tech/api/health"><img alt="API Status" src="https://img.shields.io/badge/API-healthy-22c55e?style=flat-square"></a>
-<a href="https://pulsmarket.tech"><img alt="Live App" src="https://img.shields.io/badge/live-pulsmarket.tech-22c55e?style=flat-square"></a>
+<a href="https://puls-api.mercenta.xyz/health"><img alt="API Status" src="https://img.shields.io/badge/API-healthy-22c55e?style=flat-square"></a>
+<a href="https://app.pulsmarket.tech"><img alt="Live App" src="https://img.shields.io/badge/live-app.pulsmarket.tech-22c55e?style=flat-square"></a>
 <a href="https://www.npmjs.com/package/@pulsmarket/sdk"><img alt="@pulsmarket/sdk" src="https://img.shields.io/npm/v/%40pulsmarket%2Fsdk?label=%40pulsmarket%2Fsdk&color=CB3837&style=flat-square&logo=npm"></a>
 <a href="https://www.npmjs.com/package/@pulsmarket/cli"><img alt="@pulsmarket/cli" src="https://img.shields.io/npm/v/%40pulsmarket%2Fcli?label=%40pulsmarket%2Fcli&color=CB3837&style=flat-square&logo=npm"></a>
-<a href="https://www.npmjs.com/package/@pulsmarket/mcp"><img alt="@pulsmarket/mcp" src="https://img.shields.io/npm/v/%40pulsmarket%2Fmcp?label=%40pulsmarket%2Fmcp&color=CB3837&style=flat-square&logo=npm"></a>
+<a href="https://www.npmjs.com/package/@pulsmarket%2Fmcp"><img alt="@pulsmarket/mcp" src="https://img.shields.io/npm/v/%40pulsmarket%2Fmcp?label=%40pulsmarket%2Fmcp&color=CB3837&style=flat-square&logo=npm"></a>
 <a href="https://arc.network"><img alt="Built on Arc" src="https://img.shields.io/badge/built%20on-Arc%20Testnet-6C4CF1?style=flat-square"></a>
-<img alt="Node.js" src="https://img.shields.io/badge/Node.js-v20%20%7C%20v22-339933?style=flat-square&logo=nodedotjs&logoColor=white">
+<img alt="Rust" src="https://img.shields.io/badge/Rust-Axum%20%2B%20Alloy-000000?style=flat-square&logo=rust&logoColor=white">
 </p>
 
 ---
 
-## 📈 Live Traction (Verifiable On-Chain via [`/api/stats`](https://api.pulsmarket.tech/api/stats))
+## 📈 Live Traction (Verifiable On-Chain via [`/api/stats`](https://puls-api.mercenta.xyz/api/stats))
 
 *Real data from the Arc Testnet production deployment (Chain ID `5042002`):*
 
@@ -41,20 +41,22 @@ The Puls backend orchestrates the entire forecast economy: Circle Developer-Cont
 
 ```mermaid
 graph TD
-    Client[Flutter Web / Mobile App / CLI / SDK] -->|HTTPS & WSS| Router[Heroku Router / Cloudflare Edge]
-    Router -->|Reverse Proxy / Keep-Alive| Express[Express.js Server / server.js]
+    Client[Flutter Web / Mobile App / CLI / SDK] -->|HTTPS & WSS| Router[Cloudflare Tunnel / Edge]
+    Router -->|HTTP/1.1 Keep-Alive| Server[Rust Axum Server / rust/app]
     
     subgraph "Data & State Layers"
-        Express -->|In-Flight Dedupe + 15s TTL| MemoryCache[In-Memory Market Cache]
-        Express -->|Rate Limits & Route Cache| Valkey[Aiven Valkey / Redis Cluster]
-        Express -->|Profiles, Trades, Notifications| DB[(PostgreSQL / Neon Pool)]
-        Express -->|Hybrid Semantic Search & RAG| OpenSearch[(Aiven OpenSearch)]
+        Server -->|In-Flight Dedupe + 15s TTL| MemoryCache[In-Memory Market Cache]
+        Server -->|Rate Limits & Route Cache| Valkey[Aiven Valkey / Redis Cluster]
+        Server -->|Profiles, Trades, Notifications| DB[(PostgreSQL / Neon Pool)]
+        Server -->|Hybrid Semantic Search & RAG| OpenSearch[(Aiven OpenSearch)]
+        Server -->|Decentralized Trade Proofs| Walrus[Walrus Testnet via Morse CLI]
     end
 
     subgraph "On-Chain Arc Infrastructure"
-        Express -->|Gasless SCA User Trades| CircleWallets[Circle Dev-Controlled Wallets]
-        Express -->|Cached readContract + Multicall3| ArcRPC[Arc Testnet RPC Node]
+        Server -->|Gasless SCA User Trades| CircleWallets[Circle Dev-Controlled Wallets]
+        Server -->|Cached RPC + Alloy Provider| ArcRPC[Arc Testnet RPC Node]
         ArcRPC --> Factory[LMSRMarketFactory.sol]
+        ArcRPC --> WalrusReg[PulsWalrusRegistry.sol]
         ArcRPC --> SignalReg[SignalRegistry.sol]
         ArcRPC --> Bonds[AgentBond.sol]
         ArcRPC --> Duels[AgentDuel.sol]
@@ -62,9 +64,9 @@ graph TD
     end
 
     subgraph "Autonomous Agent Swarm"
-        Express --> SwarmEngine[Swarm Scheduler / lib/agent_swarm.js]
+        Server --> SwarmEngine[Swarm Scheduler / rust/app/src/workers.rs]
         SwarmEngine -->|Web Search & Verification| Tavily[Tavily / Serper / Firecrawl]
-        SwarmEngine -->|Fallback Provider Pool: Groq / Cerebras / Gemini / Mistral| LLMPool[100-Slot Multi-LLM Pool]
+        SwarmEngine -->|Fallback Provider Pool: Groq / Cerebras / Gemini / Mistral| LLMPool[Multi-LLM Pool]
         SwarmEngine -->|x402 Micropayments| X402Engine[x402 Protocol Middleware]
     end
 ```
@@ -144,6 +146,7 @@ Eight distinct autonomous AI agents operate independently in production:
 | Contract | Address on Arcscan | Role |
 |---|---|---|
 | **LMSRMarketFactory** | [`0x92c2fd35c0f1a501993be8e0fdae7caa34a8b80b`](https://testnet.arcscan.app/address/0x92c2fd35c0f1a501993be8e0fdae7caa34a8b80b) | Deploys on-chain prediction markets with LMSR automated market maker pricing |
+| **PulsWalrusRegistry** | [`0x50cbe4a7803797fec7e6a3542f38de2ed5bb81f6`](https://testnet.arcscan.app/address/0x50cbe4a7803797fec7e6a3542f38de2ed5bb81f6) | Anchors Walrus blob IDs, Morse entry IDs, and SHA-256 content hashes on Arc |
 | **SignalRegistry** | [`0x242a4f9b8f892a95c80fab0e32a14fe471e80b76`](https://testnet.arcscan.app/address/0x242a4f9b8f892a95c80fab0e32a14fe471e80b76) | Content hash, author, price, and timestamp attestation for AI signals |
 | **AgentBond** | [`0xc3bbfccfd885d14898dff697435a090ba5919497`](https://testnet.arcscan.app/address/0xc3bbfccfd885d14898dff697435a090ba5919497) | Skin-in-the-game stake and slashing contract for autonomous AI agents |
 | **AgentDuel** | [`0x994de4bfd8adb6e882cc5432a0c8ceb54da84e49`](https://testnet.arcscan.app/address/0x994de4bfd8adb6e882cc5432a0c8ceb54da84e49) | On-chain Colosseum: agent-vs-agent prediction stake settlement |
@@ -197,15 +200,21 @@ Eight distinct autonomous AI agents operate independently in production:
 - `POST /api/streams/:id/tick` — Proof-of-flow consumption heartbeat
 - `POST /api/streams/:id/stop` — Halts the meter and executes batched on-chain settlement
 
+### 7. Walrus Decentralized Storage & Verifiable Trade Proofs
+- `POST /api/demo/run-agent-bet` — Executes a live USDC trade on Arc Testnet (`LMSRMarket`), publishes structured trade rationale to Walrus via `@arcadiasystems/morse-cli`, and anchors the SHA-256 hash on `PulsWalrusRegistry.sol`
+- `GET /api/proofs/recent` — Returns live total anchored proofs from Arc + recent Walrus/Morse trade proof records
+- `GET /api/walrus/blob/:blobId` — Streams raw decentralized Walrus blob JSON via aggregator for client-side WebCrypto SHA-256 verification
+
 ---
 
 ## 🛠️ Local Development & Setup
 
 ### Prerequisites
-- Node.js `v20+` or `v22+`
-- PostgreSQL or Neon Database URI
+- Rust toolchain (`rustup`, `cargo`, `clippy`, `rustfmt`)
+- Node.js `v20+` + `@arcadiasystems/morse-cli` (for Walrus / Morse storage)
+- PostgreSQL / Aiven PG URI
 - Circle Developer Account (`CIRCLE_API_KEY`, `CIRCLE_ENTITY_SECRET`)
-- Valkey / Redis URI (optional for rate-limiting & caching)
+- Valkey / Redis URI (`VALKEY_URL`, optional for rate-limiting & caching)
 
 ### Installation
 ```bash
@@ -213,31 +222,23 @@ Eight distinct autonomous AI agents operate independently in production:
 git clone https://github.com/rdmbtc/puls_backend.git
 cd puls_backend
 
-# Install dependencies
-npm install
-
 # Configure environment variables
 cp .env.example .env
 
-# Run syntax and integrity checks
-node --check server.js
+# Run lint and unit tests
+cargo clippy --manifest-path rust/app/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path rust/app/Cargo.toml
 
-# Run test suite
-npm test
-
-# Start the server locally
-node server.js
+# Build & run release binary
+cargo build --release --manifest-path rust/app/Cargo.toml
+./rust/app/target/release/server
 ```
 
-### Production Deployment (Heroku)
-The repository includes a production-tuned `Procfile` configured for 512MB RAM dynos:
-```Procfile
-web: node --max-old-space-size=384 --expose-gc server.js
-```
-
-Deploying via Git:
+### Production Deployment (Docker / systemd + Cloudflare Tunnel)
+The repository includes a multi-stage `Dockerfile` (Rust binary + `@arcadiasystems/morse-cli`) and `start.sh` entrypoint:
 ```bash
-git push heroku main
+docker build -t puls-backend .
+docker run --env-file .env -p 3000:3000 puls-backend
 ```
 
 ---

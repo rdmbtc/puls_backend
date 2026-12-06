@@ -1,0 +1,6 @@
+{"fn":"computeKellySize","args":[{"confidence":0.8,"marketPrice":0.5,"side":"YES","bankrollUsdc":0.01,"minBet":0.05}]}
+{"fn":"computeKellySize","args":[{"confidence":0.7,"marketPrice":0.5,"side":"NO","bankrollUsdc":10}]}
+{"fn":"computeKellySize","args":[{"confidence":0.5,"marketPrice":0.5,"side":"NO","bankrollUsdc":10}]}
+{"fn":"computeKellySize","args":[{"confidence":0.9,"marketPrice":0.5,"side":"YES","bankrollUsdc":10,"fractionalMultiplier":0}]}
+{"fn":"computeKellySize","args":[{"confidence":0.9,"marketPrice":0.5,"side":"YES","bankrollUsdc":10,"fractionalMultiplier":-0.2}]}
+{"fn":"computeKellySize","args":[null]}

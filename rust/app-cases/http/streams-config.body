@@ -1,0 +1,1 @@
+{"enabled":true,"live":false,"network":"eip155:5042002","asset":"0x3600000000000000000000000000000000000000","settleThresholdUsdc":0.01,"staleSec":45,"maxRatePerSecUsdc":1,"maxCapUsdc":100,"model":"pay-per-second · continuous authorization (rate+cap) · proof-of-flow auto-pause · Gateway-style batched USDC settlement · live split"}

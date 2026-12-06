@@ -1,0 +1,6372 @@
+{
+  "schema": "rust-anything/obligations@1",
+  "language": "ts",
+  "shape": "server",
+  "families": [
+    {
+      "family": "export",
+      "completeness": "partial",
+      "count": 166,
+      "reason": "3 sites could not be enumerated (first at lib/crypto_oracle.js:3)",
+      "detectors": [
+        "oxc-exports"
+      ]
+    },
+    {
+      "family": "command",
+      "completeness": "unknown",
+      "count": 0,
+      "reason": "28 sites could not be enumerated (first at eslint.config.js:5)",
+      "detectors": [
+        "oxc-surface"
+      ]
+    },
+    {
+      "family": "flag",
+      "completeness": "unknown",
+      "count": 0,
+      "reason": "28 sites could not be enumerated (first at eslint.config.js:5)",
+      "detectors": [
+        "oxc-surface"
+      ]
+    },
+    {
+      "family": "route",
+      "completeness": "partial",
+      "count": 160,
+      "reason": "76 sites could not be enumerated (first at eslint.config.js:5)",
+      "detectors": [
+        "oxc-surface",
+        "express"
+      ]
+    },
+    {
+      "family": "env",
+      "completeness": "partial",
+      "count": 201,
+      "reason": "27 sites could not be enumerated (first at eslint.config.js:5)",
+      "detectors": [
+        "oxc-surface",
+        "process.env"
+      ]
+    },
+    {
+      "family": "error-path",
+      "completeness": "partial",
+      "count": 158,
+      "reason": "3 sites could not be scanned, so error paths may be missing (first at lib/crypto_oracle.js:3)",
+      "detectors": [
+        "oxc-throw"
+      ]
+    }
+  ],
+  "obligations": [
+    {
+      "id": "export:lib/agent_bond.js#agentStackParticipantOf",
+      "family": "export",
+      "name": "agentStackParticipantOf",
+      "site": "lib/agent_bond.js:64",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_bond.js#registerAgentBond",
+      "family": "export",
+      "name": "registerAgentBond",
+      "site": "lib/agent_bond.js:72",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_chat_helpers.js#resolvePositionalMarket",
+      "family": "export",
+      "name": "resolvePositionalMarket",
+      "site": "lib/agent_chat_helpers.js:68",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_chat_helpers.js#resolvePositionalSignal",
+      "family": "export",
+      "name": "resolvePositionalSignal",
+      "site": "lib/agent_chat_helpers.js:87",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_duel.js#agentStackParticipantOf",
+      "family": "export",
+      "name": "agentStackParticipantOf",
+      "site": "lib/agent_duel.js:79",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_duel.js#countStuckTxRefs",
+      "family": "export",
+      "name": "countStuckTxRefs",
+      "site": "lib/agent_duel.js:58",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_duel.js#registerAgentDuel",
+      "family": "export",
+      "name": "registerAgentDuel",
+      "site": "lib/agent_duel.js:87",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_memory.js#memoryStatus",
+      "family": "export",
+      "name": "memoryStatus",
+      "site": "lib/agent_memory.js:227",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_memory.js#recallAgent",
+      "family": "export",
+      "name": "recallAgent",
+      "site": "lib/agent_memory.js:190",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_memory.js#recallTeam",
+      "family": "export",
+      "name": "recallTeam",
+      "site": "lib/agent_memory.js:209",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_memory.js#rememberAgent",
+      "family": "export",
+      "name": "rememberAgent",
+      "site": "lib/agent_memory.js:153",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_memory.js#rememberTeam",
+      "family": "export",
+      "name": "rememberTeam",
+      "site": "lib/agent_memory.js:170",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_oracle.js#registerAgentOracle",
+      "family": "export",
+      "name": "registerAgentOracle",
+      "site": "lib/agent_oracle.js:23",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_pnl.js#computeAgentPnl",
+      "family": "export",
+      "name": "computeAgentPnl",
+      "site": "lib/agent_pnl.js:71",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_pnl.js#computeAgentPnlCached",
+      "family": "export",
+      "name": "computeAgentPnlCached",
+      "site": "lib/agent_pnl.js:470",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_pnl.js#keyFromAgentId",
+      "family": "export",
+      "name": "keyFromAgentId",
+      "site": "lib/agent_pnl.js:44",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_pnl.js#railAddressesFromEnv",
+      "family": "export",
+      "name": "railAddressesFromEnv",
+      "site": "lib/agent_pnl.js:32",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_pnl.js#railForAgent",
+      "family": "export",
+      "name": "railForAgent",
+      "site": "lib/agent_pnl.js:54",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_pnl.js#registerAgentPnl",
+      "family": "export",
+      "name": "registerAgentPnl",
+      "site": "lib/agent_pnl.js:492",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_pnl.js#syncSettlementClaims",
+      "family": "export",
+      "name": "syncSettlementClaims",
+      "site": "lib/agent_pnl.js:371",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_rail.js#RAIL",
+      "family": "export",
+      "name": "RAIL",
+      "site": "lib/agent_rail.js:22",
+      "unit": "lib/",
+      "detail": "value"
+    },
+    {
+      "id": "export:lib/agent_rail.js#chooseRail",
+      "family": "export",
+      "name": "chooseRail",
+      "site": "lib/agent_rail.js:34",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_rail.js#default",
+      "family": "export",
+      "name": "default",
+      "site": "lib/agent_rail.js:39",
+      "unit": "lib/",
+      "detail": "chooseRail"
+    },
+    {
+      "id": "export:lib/agent_reputation.js#aggregateReputations",
+      "family": "export",
+      "name": "aggregateReputations",
+      "site": "lib/agent_reputation.js:105",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_reputation.js#candidateUserIds",
+      "family": "export",
+      "name": "candidateUserIds",
+      "site": "lib/agent_reputation.js:92",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_reputation.js#default",
+      "family": "export",
+      "name": "default",
+      "site": "lib/agent_reputation.js:489",
+      "unit": "lib/",
+      "detail": "initAgentReputation"
+    },
+    {
+      "id": "export:lib/agent_reputation.js#feedbackHashOf",
+      "family": "export",
+      "name": "feedbackHashOf",
+      "site": "lib/agent_reputation.js:82",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_reputation.js#initAgentReputation",
+      "family": "export",
+      "name": "initAgentReputation",
+      "site": "lib/agent_reputation.js:154",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_reputation.js#reputationsToList",
+      "family": "export",
+      "name": "reputationsToList",
+      "site": "lib/agent_reputation.js:146",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_reputation.js#reviewKey",
+      "family": "export",
+      "name": "reviewKey",
+      "site": "lib/agent_reputation.js:77",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_reputation.js#scoreForDuel",
+      "family": "export",
+      "name": "scoreForDuel",
+      "site": "lib/agent_reputation.js:63",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_reputation.js#scoreForSignal",
+      "family": "export",
+      "name": "scoreForSignal",
+      "site": "lib/agent_reputation.js:68",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_research.js#cleanMarketQuestionForSearch",
+      "family": "export",
+      "name": "cleanMarketQuestionForSearch",
+      "site": "lib/agent_research.js:91",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_research.js#readUrl",
+      "family": "export",
+      "name": "readUrl",
+      "site": "lib/agent_research.js:238",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_research.js#researchQuestion",
+      "family": "export",
+      "name": "researchQuestion",
+      "site": "lib/agent_research.js:373",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_research.js#webSearch",
+      "family": "export",
+      "name": "webSearch",
+      "site": "lib/agent_research.js:111",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_swarm.js#buildSwarmRoster",
+      "family": "export",
+      "name": "buildSwarmRoster",
+      "site": "lib/agent_swarm.js:84",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/agent_swarm.js#registerSwarm",
+      "family": "export",
+      "name": "registerSwarm",
+      "site": "lib/agent_swarm.js:128",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/alpha.js#registerAlpha",
+      "family": "export",
+      "name": "registerAlpha",
+      "site": "lib/alpha.js:188",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/api_keys.js#registerApiKeys",
+      "family": "export",
+      "name": "registerApiKeys",
+      "site": "lib/api_keys.js:60",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/api_keys.js#resolveApiKey",
+      "family": "export",
+      "name": "resolveApiKey",
+      "site": "lib/api_keys.js:38",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/auth_verify.js#default",
+      "family": "export",
+      "name": "default",
+      "site": "lib/auth_verify.js:141",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/auth_verify.js#pulsSessionSecret",
+      "family": "export",
+      "name": "pulsSessionSecret",
+      "site": "lib/auth_verify.js:35",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/auth_verify.js#signPulsDirectToken",
+      "family": "export",
+      "name": "signPulsDirectToken",
+      "site": "lib/auth_verify.js:44",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/auth_verify.js#verifyPulsDirectToken",
+      "family": "export",
+      "name": "verifyPulsDirectToken",
+      "site": "lib/auth_verify.js:55",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/auth_verify.js#verifySupabaseJwt",
+      "family": "export",
+      "name": "verifySupabaseJwt",
+      "site": "lib/auth_verify.js:103",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/background.js#backgroundEnabled",
+      "family": "export",
+      "name": "backgroundEnabled",
+      "site": "lib/background.js:18",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/background.js#default",
+      "family": "export",
+      "name": "default",
+      "site": "lib/background.js:27",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/bazaar.js#bazaarCatalog",
+      "family": "export",
+      "name": "bazaarCatalog",
+      "site": "lib/bazaar.js:125",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/bazaar.js#refreshBazaarQuality",
+      "family": "export",
+      "name": "refreshBazaarQuality",
+      "site": "lib/bazaar.js:144",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/bazaar.js#registerBazaar",
+      "family": "export",
+      "name": "registerBazaar",
+      "site": "lib/bazaar.js:187",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/blog.js#registerBlog",
+      "family": "export",
+      "name": "registerBlog",
+      "site": "lib/blog.js:58",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/cache.js#cache",
+      "family": "export",
+      "name": "cache",
+      "site": "lib/cache.js:292",
+      "unit": "lib/",
+      "detail": "value"
+    },
+    {
+      "id": "export:lib/cache.js#default",
+      "family": "export",
+      "name": "default",
+      "site": "lib/cache.js:293",
+      "unit": "lib/",
+      "detail": "cache"
+    },
+    {
+      "id": "export:lib/circle_agent_wallet.js#addressFor",
+      "family": "export",
+      "name": "addressFor",
+      "site": "lib/circle_agent_wallet.js:65",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/circle_agent_wallet.js#buyMarketsSnapshot",
+      "family": "export",
+      "name": "buyMarketsSnapshot",
+      "site": "lib/circle_agent_wallet.js:371",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/circle_agent_wallet.js#default",
+      "family": "export",
+      "name": "default",
+      "site": "lib/circle_agent_wallet.js:400",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/circle_agent_wallet.js#ensureSession",
+      "family": "export",
+      "name": "ensureSession",
+      "site": "lib/circle_agent_wallet.js:106",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/circle_agent_wallet.js#executeContract",
+      "family": "export",
+      "name": "executeContract",
+      "site": "lib/circle_agent_wallet.js:190",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/circle_agent_wallet.js#isEnabled",
+      "family": "export",
+      "name": "isEnabled",
+      "site": "lib/circle_agent_wallet.js:53",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/circle_agent_wallet.js#isEnabledForUser",
+      "family": "export",
+      "name": "isEnabledForUser",
+      "site": "lib/circle_agent_wallet.js:60",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/circle_agent_wallet.js#keyFromUser",
+      "family": "export",
+      "name": "keyFromUser",
+      "site": "lib/circle_agent_wallet.js:48",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/circle_agent_wallet.js#parseBalanceTable",
+      "family": "export",
+      "name": "parseBalanceTable",
+      "site": "lib/circle_agent_wallet.js:322",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/circle_agent_wallet.js#parseSessionExpiry",
+      "family": "export",
+      "name": "parseSessionExpiry",
+      "site": "lib/circle_agent_wallet.js:79",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/circle_agent_wallet.js#payService",
+      "family": "export",
+      "name": "payService",
+      "site": "lib/circle_agent_wallet.js:233",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/circle_agent_wallet.js#pendingCount",
+      "family": "export",
+      "name": "pendingCount",
+      "site": "lib/circle_agent_wallet.js:309",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/circle_agent_wallet.js#pendingSummary",
+      "family": "export",
+      "name": "pendingSummary",
+      "site": "lib/circle_agent_wallet.js:285",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/circle_agent_wallet.js#status",
+      "family": "export",
+      "name": "status",
+      "site": "lib/circle_agent_wallet.js:390",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/circle_agent_wallet.js#usdcBalance",
+      "family": "export",
+      "name": "usdcBalance",
+      "site": "lib/circle_agent_wallet.js:339",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/circle_agent_wallet.js#waitForNewestTransaction",
+      "family": "export",
+      "name": "waitForNewestTransaction",
+      "site": "lib/circle_agent_wallet.js:259",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/comments.js#registerComments",
+      "family": "export",
+      "name": "registerComments",
+      "site": "lib/comments.js:56",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/copytrade.js#registerCopyTrade",
+      "family": "export",
+      "name": "registerCopyTrade",
+      "site": "lib/copytrade.js:55",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/creator_signals.js#registerCreatorSignals",
+      "family": "export",
+      "name": "registerCreatorSignals",
+      "site": "lib/creator_signals.js:79",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/crypto_oracle.js#extractCryptoSymbols",
+      "family": "export",
+      "name": "extractCryptoSymbols",
+      "site": "lib/crypto_oracle.js:48",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/crypto_oracle.js#fetchCryptoPrices",
+      "family": "export",
+      "name": "fetchCryptoPrices",
+      "site": "lib/crypto_oracle.js:8",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/events.js#EVENTS",
+      "family": "export",
+      "name": "EVENTS",
+      "site": "lib/events.js:32",
+      "unit": "lib/",
+      "detail": "value"
+    },
+    {
+      "id": "export:lib/events.js#default",
+      "family": "export",
+      "name": "default",
+      "site": "lib/events.js:87",
+      "unit": "lib/",
+      "detail": "eventBus"
+    },
+    {
+      "id": "export:lib/events.js#eventBus",
+      "family": "export",
+      "name": "eventBus",
+      "site": "lib/events.js:86",
+      "unit": "lib/",
+      "detail": "value"
+    },
+    {
+      "id": "export:lib/gateway_deposit.js#SUPPORTED_CHAINS",
+      "family": "export",
+      "name": "SUPPORTED_CHAINS",
+      "site": "lib/gateway_deposit.js:8",
+      "unit": "lib/",
+      "detail": "value"
+    },
+    {
+      "id": "export:lib/gateway_deposit.js#getDepositQuote",
+      "family": "export",
+      "name": "getDepositQuote",
+      "site": "lib/gateway_deposit.js:64",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/gateway_deposit.js#registerGatewayRoutes",
+      "family": "export",
+      "name": "registerGatewayRoutes",
+      "site": "lib/gateway_deposit.js:96",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/invest.js#AGENTS",
+      "family": "export",
+      "name": "AGENTS",
+      "site": "lib/invest.js:643",
+      "unit": "lib/",
+      "detail": "value"
+    },
+    {
+      "id": "export:lib/invest.js#AGENT_NAME",
+      "family": "export",
+      "name": "AGENT_NAME",
+      "site": "lib/invest.js:643",
+      "unit": "lib/",
+      "detail": "value"
+    },
+    {
+      "id": "export:lib/invest.js#claimableFor",
+      "family": "export",
+      "name": "claimableFor",
+      "site": "lib/invest.js:85",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/invest.js#registerInvest",
+      "family": "export",
+      "name": "registerInvest",
+      "site": "lib/invest.js:101",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/kelly.js#computeKellySize",
+      "family": "export",
+      "name": "computeKellySize",
+      "site": "lib/kelly.js:22",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/lepton.js#registerLepton",
+      "family": "export",
+      "name": "registerLepton",
+      "site": "lib/lepton.js:17",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/neon_supabase_adapter.js#createNeonClient",
+      "family": "export",
+      "name": "createNeonClient",
+      "site": "lib/neon_supabase_adapter.js:380",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/news_creator.js#registerNewsCreatorRoutes",
+      "family": "export",
+      "name": "registerNewsCreatorRoutes",
+      "site": "lib/news_creator.js:75",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/news_creator.js#synthesizeMarketFromNews",
+      "family": "export",
+      "name": "synthesizeMarketFromNews",
+      "site": "lib/news_creator.js:21",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/observability.js#captureException",
+      "family": "export",
+      "name": "captureException",
+      "site": "lib/observability.js:122",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/observability.js#default",
+      "family": "export",
+      "name": "default",
+      "site": "lib/observability.js:133",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/observability.js#initObservability",
+      "family": "export",
+      "name": "initObservability",
+      "site": "lib/observability.js:32",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/observability.js#logger",
+      "family": "export",
+      "name": "logger",
+      "site": "lib/observability.js:76",
+      "unit": "lib/",
+      "detail": "value"
+    },
+    {
+      "id": "export:lib/observability.js#requestId",
+      "family": "export",
+      "name": "requestId",
+      "site": "lib/observability.js:97",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/observability.js#sentryErrorHandler",
+      "family": "export",
+      "name": "sentryErrorHandler",
+      "site": "lib/observability.js:112",
+      "unit": "lib/",
+      "detail": "value"
+    },
+    {
+      "id": "export:lib/observability.js#sentryRequestHandler",
+      "family": "export",
+      "name": "sentryRequestHandler",
+      "site": "lib/observability.js:119",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/opensearch.js#getOpenSearchStats",
+      "family": "export",
+      "name": "getOpenSearchStats",
+      "site": "lib/opensearch.js:340",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/opensearch.js#indexDecision",
+      "family": "export",
+      "name": "indexDecision",
+      "site": "lib/opensearch.js:173",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/opensearch.js#indexMarket",
+      "family": "export",
+      "name": "indexMarket",
+      "site": "lib/opensearch.js:113",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/opensearch.js#indexSignal",
+      "family": "export",
+      "name": "indexSignal",
+      "site": "lib/opensearch.js:151",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/opensearch.js#initIndices",
+      "family": "export",
+      "name": "initIndices",
+      "site": "lib/opensearch.js:91",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/opensearch.js#osClient",
+      "family": "export",
+      "name": "osClient",
+      "site": "lib/opensearch.js:382",
+      "unit": "lib/",
+      "detail": "value"
+    },
+    {
+      "id": "export:lib/opensearch.js#pingOpenSearch",
+      "family": "export",
+      "name": "pingOpenSearch",
+      "site": "lib/opensearch.js:323",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/opensearch.js#retrieveContext",
+      "family": "export",
+      "name": "retrieveContext",
+      "site": "lib/opensearch.js:306",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/opensearch.js#scheduleMarketRefresh",
+      "family": "export",
+      "name": "scheduleMarketRefresh",
+      "site": "lib/opensearch.js:368",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/opensearch.js#searchDecisions",
+      "family": "export",
+      "name": "searchDecisions",
+      "site": "lib/opensearch.js:283",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/opensearch.js#searchMarkets",
+      "family": "export",
+      "name": "searchMarkets",
+      "site": "lib/opensearch.js:199",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/opensearch.js#searchSignalMarket",
+      "family": "export",
+      "name": "searchSignalMarket",
+      "site": "lib/opensearch.js:231",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/opensearch.js#searchSignals",
+      "family": "export",
+      "name": "searchSignals",
+      "site": "lib/opensearch.js:259",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/payments.js#TAKE_RATE",
+      "family": "export",
+      "name": "TAKE_RATE",
+      "site": "lib/payments.js:125",
+      "unit": "lib/",
+      "detail": "value"
+    },
+    {
+      "id": "export:lib/payments.js#TAKE_RATE_BPS_CONST",
+      "family": "export",
+      "name": "TAKE_RATE_BPS_CONST",
+      "site": "lib/payments.js:126",
+      "unit": "lib/",
+      "detail": "value"
+    },
+    {
+      "id": "export:lib/payments.js#annotatePayment",
+      "family": "export",
+      "name": "annotatePayment",
+      "site": "lib/payments.js:116",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/payments.js#splitTakeRate",
+      "family": "export",
+      "name": "splitTakeRate",
+      "site": "lib/payments.js:34",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/payments.js#usdcTransferWithTakeRate",
+      "family": "export",
+      "name": "usdcTransferWithTakeRate",
+      "site": "lib/payments.js:62",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/points.js#registerPoints",
+      "family": "export",
+      "name": "registerPoints",
+      "site": "lib/points.js:63",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/polymarket_client.js#default",
+      "family": "export",
+      "name": "default",
+      "site": "lib/polymarket_client.js:265",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/polymarket_client.js#drainConsecutiveFailures",
+      "family": "export",
+      "name": "drainConsecutiveFailures",
+      "site": "lib/polymarket_client.js:81",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/polymarket_client.js#fetchGamma",
+      "family": "export",
+      "name": "fetchGamma",
+      "site": "lib/polymarket_client.js:98",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/polymarket_client.js#fetchMarketForResolution",
+      "family": "export",
+      "name": "fetchMarketForResolution",
+      "site": "lib/polymarket_client.js:173",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/polymarket_client.js#fetchMarketsForResolution",
+      "family": "export",
+      "name": "fetchMarketsForResolution",
+      "site": "lib/polymarket_client.js:207",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/polymarket_client.js#gammaStats",
+      "family": "export",
+      "name": "gammaStats",
+      "site": "lib/polymarket_client.js:256",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/puls_gateway.js#PULS_REGISTRY",
+      "family": "export",
+      "name": "PULS_REGISTRY",
+      "site": "lib/puls_gateway.js:558",
+      "unit": "lib/",
+      "detail": "value"
+    },
+    {
+      "id": "export:lib/puls_gateway.js#SIGNALS_DISCOVERY_ROW",
+      "family": "export",
+      "name": "SIGNALS_DISCOVERY_ROW",
+      "site": "lib/puls_gateway.js:558",
+      "unit": "lib/",
+      "detail": "value"
+    },
+    {
+      "id": "export:lib/puls_gateway.js#evaluateAndBuyData",
+      "family": "export",
+      "name": "evaluateAndBuyData",
+      "site": "lib/puls_gateway.js:404",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/puls_gateway.js#formatGatewayDataForPrompt",
+      "family": "export",
+      "name": "formatGatewayDataForPrompt",
+      "site": "lib/puls_gateway.js:537",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/puls_gateway.js#isFreeDiscoveryRow",
+      "family": "export",
+      "name": "isFreeDiscoveryRow",
+      "site": "lib/puls_gateway.js:245",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/puls_gateway.js#mapDiscoveryItems",
+      "family": "export",
+      "name": "mapDiscoveryItems",
+      "site": "lib/puls_gateway.js:144",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/puls_gateway.js#mapDiscoveryResource",
+      "family": "export",
+      "name": "mapDiscoveryResource",
+      "site": "lib/puls_gateway.js:105",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/puls_gateway.js#searchBazaar",
+      "family": "export",
+      "name": "searchBazaar",
+      "site": "lib/puls_gateway.js:224",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/puls_gateway.js#searchBazaarAsync",
+      "family": "export",
+      "name": "searchBazaarAsync",
+      "site": "lib/puls_gateway.js:255",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/redis.js#cacheDel",
+      "family": "export",
+      "name": "cacheDel",
+      "site": "lib/redis.js:110",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/redis.js#cacheGet",
+      "family": "export",
+      "name": "cacheGet",
+      "site": "lib/redis.js:76",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/redis.js#cacheMiddleware",
+      "family": "export",
+      "name": "cacheMiddleware",
+      "site": "lib/redis.js:181",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/redis.js#cacheSet",
+      "family": "export",
+      "name": "cacheSet",
+      "site": "lib/redis.js:91",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/redis.js#createValkeyRateLimitStore",
+      "family": "export",
+      "name": "createValkeyRateLimitStore",
+      "site": "lib/redis.js:249",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/redis.js#getRedisStats",
+      "family": "export",
+      "name": "getRedisStats",
+      "site": "lib/redis.js:350",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/redis.js#getTopLeaderboard",
+      "family": "export",
+      "name": "getTopLeaderboard",
+      "site": "lib/redis.js:159",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/redis.js#isRedisReady",
+      "family": "export",
+      "name": "isRedisReady",
+      "site": "lib/redis.js:11",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/redis.js#rateLimitCheck",
+      "family": "export",
+      "name": "rateLimitCheck",
+      "site": "lib/redis.js:124",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/redis.js#redisClient",
+      "family": "export",
+      "name": "redisClient",
+      "site": "lib/redis.js:383",
+      "unit": "lib/",
+      "detail": "value"
+    },
+    {
+      "id": "export:lib/redis.js#redisPing",
+      "family": "export",
+      "name": "redisPing",
+      "site": "lib/redis.js:336",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/redis.js#shutdownRedis",
+      "family": "export",
+      "name": "shutdownRedis",
+      "site": "lib/redis.js:374",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/redis.js#updateLeaderboard",
+      "family": "export",
+      "name": "updateLeaderboard",
+      "site": "lib/redis.js:148",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/referrals.js#registerReferrals",
+      "family": "export",
+      "name": "registerReferrals",
+      "site": "lib/referrals.js:51",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/socketio.js#default",
+      "family": "export",
+      "name": "default",
+      "site": "lib/socketio.js:216",
+      "unit": "lib/",
+      "detail": "initSocketIo"
+    },
+    {
+      "id": "export:lib/socketio.js#initSocketIo",
+      "family": "export",
+      "name": "initSocketIo",
+      "site": "lib/socketio.js:124",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/socketio.js#sanitize",
+      "family": "export",
+      "name": "sanitize",
+      "site": "lib/socketio.js:97",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/socketws.js#default",
+      "family": "export",
+      "name": "default",
+      "site": "lib/socketws.js:133",
+      "unit": "lib/",
+      "detail": "initRawWs"
+    },
+    {
+      "id": "export:lib/socketws.js#initRawWs",
+      "family": "export",
+      "name": "initRawWs",
+      "site": "lib/socketws.js:42",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/streaming.js#registerStreaming",
+      "family": "export",
+      "name": "registerStreaming",
+      "site": "lib/streaming.js:65",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/streaming_agent.js#decideContinue",
+      "family": "export",
+      "name": "decideContinue",
+      "site": "lib/streaming_agent.js:80",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/streaming_agent.js#decideStream",
+      "family": "export",
+      "name": "decideStream",
+      "site": "lib/streaming_agent.js:47",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/streaming_agent.js#registerStreamingAgent",
+      "family": "export",
+      "name": "registerStreamingAgent",
+      "site": "lib/streaming_agent.js:94",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/support.js#registerSupport",
+      "family": "export",
+      "name": "registerSupport",
+      "site": "lib/support.js:58",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/swap.js#registerSwap",
+      "family": "export",
+      "name": "registerSwap",
+      "site": "lib/swap.js:43",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/tips.js#registerTips",
+      "family": "export",
+      "name": "registerTips",
+      "site": "lib/tips.js:44",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/x402.js#sellerAddress",
+      "family": "export",
+      "name": "sellerAddress",
+      "site": "lib/x402.js:40",
+      "unit": "lib/",
+      "detail": "value"
+    },
+    {
+      "id": "export:lib/x402.js#x402Info",
+      "family": "export",
+      "name": "x402Info",
+      "site": "lib/x402.js:224",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/x402.js#x402Paywall",
+      "family": "export",
+      "name": "x402Paywall",
+      "site": "lib/x402.js:102",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/x402_markets.js#registerX402Markets",
+      "family": "export",
+      "name": "registerX402Markets",
+      "site": "lib/x402_markets.js:17",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/x402_oracles.js#registerX402Oracles",
+      "family": "export",
+      "name": "registerX402Oracles",
+      "site": "lib/x402_oracles.js:31",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/x402_research.js#default",
+      "family": "export",
+      "name": "default",
+      "site": "lib/x402_research.js:61",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/x402_research.js#registerX402Research",
+      "family": "export",
+      "name": "registerX402Research",
+      "site": "lib/x402_research.js:21",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/x402_signals.js#default",
+      "family": "export",
+      "name": "default",
+      "site": "lib/x402_signals.js:320",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "export:lib/x402_signals.js#registerX402Signals",
+      "family": "export",
+      "name": "registerX402Signals",
+      "site": "lib/x402_signals.js:29",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "route:lib/agent_bond.js#GET /api/agents/bonds",
+      "family": "route",
+      "name": "GET /api/agents/bonds",
+      "site": "lib/agent_bond.js:78",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/agent_bond.js#GET /api/agents/bonds/report",
+      "family": "route",
+      "name": "GET /api/agents/bonds/report",
+      "site": "lib/agent_bond.js:146",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/agent_duel.js#GET /api/agents/duels",
+      "family": "route",
+      "name": "GET /api/agents/duels",
+      "site": "lib/agent_duel.js:100",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/agent_oracle.js#GET /api/oracle/:slug",
+      "family": "route",
+      "name": "GET /api/oracle/:slug",
+      "site": "lib/agent_oracle.js:82",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/agent_oracle.js#GET /api/oracle/correlations/:slug",
+      "family": "route",
+      "name": "GET /api/oracle/correlations/:slug",
+      "site": "lib/agent_oracle.js:151",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/agent_oracle.js#POST /api/oracle/ask",
+      "family": "route",
+      "name": "POST /api/oracle/ask",
+      "site": "lib/agent_oracle.js:109",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/agent_pnl.js#GET /api/agents/pnl",
+      "family": "route",
+      "name": "GET /api/agents/pnl",
+      "site": "lib/agent_pnl.js:495",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/agent_reputation.js#GET /api/agents/reputation",
+      "family": "route",
+      "name": "GET /api/agents/reputation",
+      "site": "lib/agent_reputation.js:453",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/alpha.js#GET /api/alpha/:id",
+      "family": "route",
+      "name": "GET /api/alpha/:id",
+      "site": "lib/alpha.js:269",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/alpha.js#GET /api/alpha/list",
+      "family": "route",
+      "name": "GET /api/alpha/list",
+      "site": "lib/alpha.js:252",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/alpha.js#POST /api/alpha/:id/unlock",
+      "family": "route",
+      "name": "POST /api/alpha/:id/unlock",
+      "site": "lib/alpha.js:296",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/api_keys.js#GET /api/keys",
+      "family": "route",
+      "name": "GET /api/keys",
+      "site": "lib/api_keys.js:110",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/api_keys.js#POST /api/keys/generate",
+      "family": "route",
+      "name": "POST /api/keys/generate",
+      "site": "lib/api_keys.js:65",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/api_keys.js#POST /api/keys/revoke",
+      "family": "route",
+      "name": "POST /api/keys/revoke",
+      "site": "lib/api_keys.js:138",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/bazaar.js#GET /api/bazaar",
+      "family": "route",
+      "name": "GET /api/bazaar",
+      "site": "lib/bazaar.js:195",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/bazaar.js#GET /api/bazaar/:id",
+      "family": "route",
+      "name": "GET /api/bazaar/:id",
+      "site": "lib/bazaar.js:220",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/bazaar.js#GET /api/bazaar/search",
+      "family": "route",
+      "name": "GET /api/bazaar/search",
+      "site": "lib/bazaar.js:201",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/blog.js#DELETE /api/blog/:id",
+      "family": "route",
+      "name": "DELETE /api/blog/:id",
+      "site": "lib/blog.js:244",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/blog.js#GET /api/blog",
+      "family": "route",
+      "name": "GET /api/blog",
+      "site": "lib/blog.js:166",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/blog.js#GET /api/blog/:id",
+      "family": "route",
+      "name": "GET /api/blog/:id",
+      "site": "lib/blog.js:197",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/blog.js#GET /api/blog/config",
+      "family": "route",
+      "name": "GET /api/blog/config",
+      "site": "lib/blog.js:193",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/blog.js#POST /api/blog",
+      "family": "route",
+      "name": "POST /api/blog",
+      "site": "lib/blog.js:214",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/comments.js#DELETE /api/comments/:id",
+      "family": "route",
+      "name": "DELETE /api/comments/:id",
+      "site": "lib/comments.js:295",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/comments.js#GET /api/comments",
+      "family": "route",
+      "name": "GET /api/comments",
+      "site": "lib/comments.js:125",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/comments.js#GET /api/comments/config",
+      "family": "route",
+      "name": "GET /api/comments/config",
+      "site": "lib/comments.js:376",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/comments.js#POST /api/comments",
+      "family": "route",
+      "name": "POST /api/comments",
+      "site": "lib/comments.js:212",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/comments.js#POST /api/comments/:id/like",
+      "family": "route",
+      "name": "POST /api/comments/:id/like",
+      "site": "lib/comments.js:324",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/copytrade.js#GET /api/copy/followers",
+      "family": "route",
+      "name": "GET /api/copy/followers",
+      "site": "lib/copytrade.js:322",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/copytrade.js#GET /api/copy/following",
+      "family": "route",
+      "name": "GET /api/copy/following",
+      "site": "lib/copytrade.js:304",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/copytrade.js#GET /api/copy/leaders",
+      "family": "route",
+      "name": "GET /api/copy/leaders",
+      "site": "lib/copytrade.js:364",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/copytrade.js#GET /api/copy/status",
+      "family": "route",
+      "name": "GET /api/copy/status",
+      "site": "lib/copytrade.js:340",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/copytrade.js#POST /api/copy/follow",
+      "family": "route",
+      "name": "POST /api/copy/follow",
+      "site": "lib/copytrade.js:249",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/copytrade.js#POST /api/copy/unfollow",
+      "family": "route",
+      "name": "POST /api/copy/unfollow",
+      "site": "lib/copytrade.js:283",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/creator_signals.js#GET /api/signals",
+      "family": "route",
+      "name": "GET /api/signals",
+      "site": "lib/creator_signals.js:358",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/creator_signals.js#GET /api/signals/:id",
+      "family": "route",
+      "name": "GET /api/signals/:id",
+      "site": "lib/creator_signals.js:424",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/creator_signals.js#GET /api/signals/:id/analytics",
+      "family": "route",
+      "name": "GET /api/signals/:id/analytics",
+      "site": "lib/creator_signals.js:807",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/creator_signals.js#PATCH /api/signals/:id",
+      "family": "route",
+      "name": "PATCH /api/signals/:id",
+      "site": "lib/creator_signals.js:468",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/creator_signals.js#POST /api/signals",
+      "family": "route",
+      "name": "POST /api/signals",
+      "site": "lib/creator_signals.js:312",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/creator_signals.js#POST /api/signals/:id/archive",
+      "family": "route",
+      "name": "POST /api/signals/:id/archive",
+      "site": "lib/creator_signals.js:585",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/creator_signals.js#POST /api/signals/:id/publish",
+      "family": "route",
+      "name": "POST /api/signals/:id/publish",
+      "site": "lib/creator_signals.js:510",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/creator_signals.js#POST /api/signals/:id/unlock",
+      "family": "route",
+      "name": "POST /api/signals/:id/unlock",
+      "site": "lib/creator_signals.js:609",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/gateway_deposit.js#GET /api/gateway/chains",
+      "family": "route",
+      "name": "GET /api/gateway/chains",
+      "site": "lib/gateway_deposit.js:97",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/gateway_deposit.js#POST /api/gateway/quote",
+      "family": "route",
+      "name": "POST /api/gateway/quote",
+      "site": "lib/gateway_deposit.js:105",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/lepton.js#GET /api/lepton/ask",
+      "family": "route",
+      "name": "GET /api/lepton/ask",
+      "site": "lib/lepton.js:40",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/lepton.js#GET /api/lepton/demo",
+      "family": "route",
+      "name": "GET /api/lepton/demo",
+      "site": "lib/lepton.js:90",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/lepton.js#GET /api/lepton/info",
+      "family": "route",
+      "name": "GET /api/lepton/info",
+      "site": "lib/lepton.js:21",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/news_creator.js#GET /api/markets/news-candidates",
+      "family": "route",
+      "name": "GET /api/markets/news-candidates",
+      "site": "lib/news_creator.js:103",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/news_creator.js#POST /api/markets/create-from-news",
+      "family": "route",
+      "name": "POST /api/markets/create-from-news",
+      "site": "lib/news_creator.js:78",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/points.js#GET /api/points/leaderboard",
+      "family": "route",
+      "name": "GET /api/points/leaderboard",
+      "site": "lib/points.js:180",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/points.js#GET /api/points/me",
+      "family": "route",
+      "name": "GET /api/points/me",
+      "site": "lib/points.js:161",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/points.js#GET /api/quests",
+      "family": "route",
+      "name": "GET /api/quests",
+      "site": "lib/points.js:193",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/points.js#POST /api/quests/claim",
+      "family": "route",
+      "name": "POST /api/quests/claim",
+      "site": "lib/points.js:214",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/referrals.js#GET /api/referrals/config",
+      "family": "route",
+      "name": "GET /api/referrals/config",
+      "site": "lib/referrals.js:250",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/referrals.js#GET /api/referrals/leaderboard",
+      "family": "route",
+      "name": "GET /api/referrals/leaderboard",
+      "site": "lib/referrals.js:222",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/referrals.js#GET /api/referrals/me",
+      "family": "route",
+      "name": "GET /api/referrals/me",
+      "site": "lib/referrals.js:126",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/referrals.js#POST /api/referrals/claim",
+      "family": "route",
+      "name": "POST /api/referrals/claim",
+      "site": "lib/referrals.js:165",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/streaming.js#GET /api/streams",
+      "family": "route",
+      "name": "GET /api/streams",
+      "site": "lib/streaming.js:485",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/streaming.js#GET /api/streams/:id",
+      "family": "route",
+      "name": "GET /api/streams/:id",
+      "site": "lib/streaming.js:476",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/streaming.js#GET /api/streams/config",
+      "family": "route",
+      "name": "GET /api/streams/config",
+      "site": "lib/streaming.js:348",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/streaming.js#GET /api/streams/history",
+      "family": "route",
+      "name": "GET /api/streams/history",
+      "site": "lib/streaming.js:447",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/streaming.js#GET /api/streams/live",
+      "family": "route",
+      "name": "GET /api/streams/live",
+      "site": "lib/streaming.js:416",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/streaming.js#GET /api/streams/stats/summary",
+      "family": "route",
+      "name": "GET /api/streams/stats/summary",
+      "site": "lib/streaming.js:499",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/streaming.js#POST /api/streams/:id/pause",
+      "family": "route",
+      "name": "POST /api/streams/:id/pause",
+      "site": "lib/streaming.js:404",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/streaming.js#POST /api/streams/:id/resume",
+      "family": "route",
+      "name": "POST /api/streams/:id/resume",
+      "site": "lib/streaming.js:407",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/streaming.js#POST /api/streams/:id/stop",
+      "family": "route",
+      "name": "POST /api/streams/:id/stop",
+      "site": "lib/streaming.js:410",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/streaming.js#POST /api/streams/:id/tick",
+      "family": "route",
+      "name": "POST /api/streams/:id/tick",
+      "site": "lib/streaming.js:386",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/streaming.js#POST /api/streams/open",
+      "family": "route",
+      "name": "POST /api/streams/open",
+      "site": "lib/streaming.js:363",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/support.js#GET /api/support/config",
+      "family": "route",
+      "name": "GET /api/support/config",
+      "site": "lib/support.js:346",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/support.js#GET /api/support/tickets",
+      "family": "route",
+      "name": "GET /api/support/tickets",
+      "site": "lib/support.js:131",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/support.js#GET /api/support/tickets/:id",
+      "family": "route",
+      "name": "GET /api/support/tickets/:id",
+      "site": "lib/support.js:187",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/support.js#POST /api/support/tickets",
+      "family": "route",
+      "name": "POST /api/support/tickets",
+      "site": "lib/support.js:83",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/support.js#POST /api/support/tickets/:id/messages",
+      "family": "route",
+      "name": "POST /api/support/tickets/:id/messages",
+      "site": "lib/support.js:235",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/support.js#POST /api/support/tickets/:id/status",
+      "family": "route",
+      "name": "POST /api/support/tickets/:id/status",
+      "site": "lib/support.js:304",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/tips.js#GET /api/tips/config",
+      "family": "route",
+      "name": "GET /api/tips/config",
+      "site": "lib/tips.js:76",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/tips.js#POST /api/tips",
+      "family": "route",
+      "name": "POST /api/tips",
+      "site": "lib/tips.js:81",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/x402_markets.js#GET /api/x402/markets",
+      "family": "route",
+      "name": "GET /api/x402/markets",
+      "site": "lib/x402_markets.js:21",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/x402_oracles.js#GET /api/oracle/btcnode-premium",
+      "family": "route",
+      "name": "GET /api/oracle/btcnode-premium",
+      "site": "lib/x402_oracles.js:33",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/x402_oracles.js#GET /api/oracle/polymarket-whales",
+      "family": "route",
+      "name": "GET /api/oracle/polymarket-whales",
+      "site": "lib/x402_oracles.js:89",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/x402_oracles.js#GET /api/oracle/sugra-macro",
+      "family": "route",
+      "name": "GET /api/oracle/sugra-macro",
+      "site": "lib/x402_oracles.js:61",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:lib/x402_research.js#GET /api/x402/research",
+      "family": "route",
+      "name": "GET /api/x402/research",
+      "site": "lib/x402_research.js:22",
+      "unit": "lib/",
+      "detail": "receiver of unknown origin"
+    },
+    {
+      "id": "route:server.js#GET /51e360e20e504c2ea2d600490b41c099.txt",
+      "family": "route",
+      "name": "GET /51e360e20e504c2ea2d600490b41c099.txt",
+      "site": "server.js:716",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/agent/director/preview",
+      "family": "route",
+      "name": "GET /api/agent/director/preview",
+      "site": "server.js:8647",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/agent/director/record",
+      "family": "route",
+      "name": "GET /api/agent/director/record",
+      "site": "server.js:8880",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/agent/status",
+      "family": "route",
+      "name": "GET /api/agent/status",
+      "site": "server.js:6945",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/agent/strategy",
+      "family": "route",
+      "name": "GET /api/agent/strategy",
+      "site": "server.js:8923",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/agents/house",
+      "family": "route",
+      "name": "GET /api/agents/house",
+      "site": "server.js:9900",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/alpha/sample",
+      "family": "route",
+      "name": "GET /api/alpha/sample",
+      "site": "server.js:4201",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/auth/google",
+      "family": "route",
+      "name": "GET /api/auth/google",
+      "site": "server.js:729",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/auth/google/callback",
+      "family": "route",
+      "name": "GET /api/auth/google/callback",
+      "site": "server.js:745",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/auth/session",
+      "family": "route",
+      "name": "GET /api/auth/session",
+      "site": "server.js:864",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/economy/feed",
+      "family": "route",
+      "name": "GET /api/economy/feed",
+      "site": "server.js:10021",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/health",
+      "family": "route",
+      "name": "GET /api/health",
+      "site": "server.js:353",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/image-proxy",
+      "family": "route",
+      "name": "GET /api/image-proxy",
+      "site": "server.js:4784",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/leaderboard",
+      "family": "route",
+      "name": "GET /api/leaderboard",
+      "site": "server.js:6120",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/live",
+      "family": "route",
+      "name": "GET /api/live",
+      "site": "server.js:4149",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/market/info",
+      "family": "route",
+      "name": "GET /api/market/info",
+      "site": "server.js:2924",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/market/insight",
+      "family": "route",
+      "name": "GET /api/market/insight",
+      "site": "server.js:3993",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/market/price-history",
+      "family": "route",
+      "name": "GET /api/market/price-history",
+      "site": "server.js:3030",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/market/resolution-status",
+      "family": "route",
+      "name": "GET /api/market/resolution-status",
+      "site": "server.js:2970",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/markets",
+      "family": "route",
+      "name": "GET /api/markets",
+      "site": "server.js:2658",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/messages",
+      "family": "route",
+      "name": "GET /api/messages",
+      "site": "server.js:7750",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/messages/:targetUserId",
+      "family": "route",
+      "name": "GET /api/messages/:targetUserId",
+      "site": "server.js:7779",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/notifications",
+      "family": "route",
+      "name": "GET /api/notifications",
+      "site": "server.js:7705",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/og/market/:slug",
+      "family": "route",
+      "name": "GET /api/og/market/:slug",
+      "site": "server.js:4808",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/opensearch/status",
+      "family": "route",
+      "name": "GET /api/opensearch/status",
+      "site": "server.js:8403",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/portfolio",
+      "family": "route",
+      "name": "GET /api/portfolio",
+      "site": "server.js:3607",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/profile/:userId",
+      "family": "route",
+      "name": "GET /api/profile/:userId",
+      "site": "server.js:6277",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/redis/status",
+      "family": "route",
+      "name": "GET /api/redis/status",
+      "site": "server.js:8389",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/refresh-leaderboard",
+      "family": "route",
+      "name": "GET /api/refresh-leaderboard",
+      "site": "server.js:6107",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/search",
+      "family": "route",
+      "name": "GET /api/search",
+      "site": "server.js:8370",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/stats",
+      "family": "route",
+      "name": "GET /api/stats",
+      "site": "server.js:4034",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/stream",
+      "family": "route",
+      "name": "GET /api/stream",
+      "site": "server.js:8519",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/support/tickets",
+      "family": "route",
+      "name": "GET /api/support/tickets",
+      "site": "server.js:8287",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/support/tickets/:ticketId",
+      "family": "route",
+      "name": "GET /api/support/tickets/:ticketId",
+      "site": "server.js:8323",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/trade/limit-orders",
+      "family": "route",
+      "name": "GET /api/trade/limit-orders",
+      "site": "server.js:7973",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/trade/recent",
+      "family": "route",
+      "name": "GET /api/trade/recent",
+      "site": "server.js:3537",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/trade/status",
+      "family": "route",
+      "name": "GET /api/trade/status",
+      "site": "server.js:3423",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/trade/stream",
+      "family": "route",
+      "name": "GET /api/trade/stream",
+      "site": "server.js:8519",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/wallet/balance",
+      "family": "route",
+      "name": "GET /api/wallet/balance",
+      "site": "server.js:2412",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/wallet/export",
+      "family": "route",
+      "name": "GET /api/wallet/export",
+      "site": "server.js:2535",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /api/x402/info",
+      "family": "route",
+      "name": "GET /api/x402/info",
+      "site": "server.js:4198",
+      "unit": "server.js",
+      "detail": "x402Info"
+    },
+    {
+      "id": "route:server.js#GET /api/x402/payments",
+      "family": "route",
+      "name": "GET /api/x402/payments",
+      "site": "server.js:4227",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /health",
+      "family": "route",
+      "name": "GET /health",
+      "site": "server.js:4742",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /health/deep",
+      "family": "route",
+      "name": "GET /health/deep",
+      "site": "server.js:4913",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /openapi/:name",
+      "family": "route",
+      "name": "GET /openapi/:name",
+      "site": "server.js:4602",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /robots.txt",
+      "family": "route",
+      "name": "GET /robots.txt",
+      "site": "server.js:8413",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /sitemap.xml",
+      "family": "route",
+      "name": "GET /sitemap.xml",
+      "site": "server.js:2618",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#GET /stream",
+      "family": "route",
+      "name": "GET /stream",
+      "site": "server.js:8519",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/agent/chat",
+      "family": "route",
+      "name": "POST /api/agent/chat",
+      "site": "server.js:7280",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/agent/deposit",
+      "family": "route",
+      "name": "POST /api/agent/deposit",
+      "site": "server.js:6963",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/agent/director",
+      "family": "route",
+      "name": "POST /api/agent/director",
+      "site": "server.js:8739",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/agent/director/order",
+      "family": "route",
+      "name": "POST /api/agent/director/order",
+      "site": "server.js:8758",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/agent/start",
+      "family": "route",
+      "name": "POST /api/agent/start",
+      "site": "server.js:6850",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/agent/strategy",
+      "family": "route",
+      "name": "POST /api/agent/strategy",
+      "site": "server.js:8934",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/agent/withdraw",
+      "family": "route",
+      "name": "POST /api/agent/withdraw",
+      "site": "server.js:7001",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/auth/refresh",
+      "family": "route",
+      "name": "POST /api/auth/refresh",
+      "site": "server.js:891",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/copilot/chat",
+      "family": "route",
+      "name": "POST /api/copilot/chat",
+      "site": "server.js:7578",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/market/activate",
+      "family": "route",
+      "name": "POST /api/market/activate",
+      "site": "server.js:2894",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/market/resolve",
+      "family": "route",
+      "name": "POST /api/market/resolve",
+      "site": "server.js:5274",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/markets/create",
+      "family": "route",
+      "name": "POST /api/markets/create",
+      "site": "server.js:7824",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/messages/:targetUserId",
+      "family": "route",
+      "name": "POST /api/messages/:targetUserId",
+      "site": "server.js:7801",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/notifications/mark-read",
+      "family": "route",
+      "name": "POST /api/notifications/mark-read",
+      "site": "server.js:7730",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/notifications/register-token",
+      "family": "route",
+      "name": "POST /api/notifications/register-token",
+      "site": "server.js:7684",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/profile/update",
+      "family": "route",
+      "name": "POST /api/profile/update",
+      "site": "server.js:6343",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/rpc-proxy",
+      "family": "route",
+      "name": "POST /api/rpc-proxy",
+      "site": "server.js:2147",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/support/tickets",
+      "family": "route",
+      "name": "POST /api/support/tickets",
+      "site": "server.js:8301",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/support/tickets/:ticketId/messages",
+      "family": "route",
+      "name": "POST /api/support/tickets/:ticketId/messages",
+      "site": "server.js:8338",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/trade/buy",
+      "family": "route",
+      "name": "POST /api/trade/buy",
+      "site": "server.js:3071",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/trade/claim",
+      "family": "route",
+      "name": "POST /api/trade/claim",
+      "site": "server.js:3333",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/trade/claim-all",
+      "family": "route",
+      "name": "POST /api/trade/claim-all",
+      "site": "server.js:3253",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/trade/claim-external",
+      "family": "route",
+      "name": "POST /api/trade/claim-external",
+      "site": "server.js:4864",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/trade/limit-order",
+      "family": "route",
+      "name": "POST /api/trade/limit-order",
+      "site": "server.js:7918",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/trade/limit-order/cancel",
+      "family": "route",
+      "name": "POST /api/trade/limit-order/cancel",
+      "site": "server.js:7995",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/trade/save-external",
+      "family": "route",
+      "name": "POST /api/trade/save-external",
+      "site": "server.js:3465",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/trade/sell",
+      "family": "route",
+      "name": "POST /api/trade/sell",
+      "site": "server.js:3198",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/wallet/connect-external",
+      "family": "route",
+      "name": "POST /api/wallet/connect-external",
+      "site": "server.js:2231",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/wallet/get-or-create",
+      "family": "route",
+      "name": "POST /api/wallet/get-or-create",
+      "site": "server.js:2278",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/wallet/withdraw",
+      "family": "route",
+      "name": "POST /api/wallet/withdraw",
+      "site": "server.js:2467",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/webhook/circle",
+      "family": "route",
+      "name": "POST /api/webhook/circle",
+      "site": "server.js:5019",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "route:server.js#POST /api/webhook/quicknode",
+      "family": "route",
+      "name": "POST /api/webhook/quicknode",
+      "site": "server.js:5240",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:ADMIN_USER_IDS",
+      "family": "env",
+      "name": "ADMIN_USER_IDS",
+      "site": "lib/support.js:48",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_BOND_ADDRESS",
+      "family": "env",
+      "name": "AGENT_BOND_ADDRESS",
+      "site": "lib/agent_bond.js:30",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_BOND_ENABLED",
+      "family": "env",
+      "name": "AGENT_BOND_ENABLED",
+      "site": "lib/agent_bond.js:29",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_BOND_INTERVAL_MIN",
+      "family": "env",
+      "name": "AGENT_BOND_INTERVAL_MIN",
+      "site": "lib/agent_bond.js:34",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_BOND_USDC",
+      "family": "env",
+      "name": "AGENT_BOND_USDC",
+      "site": "lib/agent_bond.js:32",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_DUEL_ADDRESS",
+      "family": "env",
+      "name": "AGENT_DUEL_ADDRESS",
+      "site": "lib/agent_duel.js:24",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_DUEL_ENABLED",
+      "family": "env",
+      "name": "AGENT_DUEL_ENABLED",
+      "site": "lib/agent_duel.js:23",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_DUEL_INTERVAL_MIN",
+      "family": "env",
+      "name": "AGENT_DUEL_INTERVAL_MIN",
+      "site": "lib/agent_duel.js:28",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_DUEL_STAKE_USDC",
+      "family": "env",
+      "name": "AGENT_DUEL_STAKE_USDC",
+      "site": "lib/agent_duel.js:26",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_HEAVY_TIMEOUT_MS",
+      "family": "env",
+      "name": "AGENT_HEAVY_TIMEOUT_MS",
+      "site": "server.js:6425",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_LLM_COOLDOWN_MS",
+      "family": "env",
+      "name": "AGENT_LLM_COOLDOWN_MS",
+      "site": "server.js:6431",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_LLM_FORMAT",
+      "family": "env",
+      "name": "AGENT_LLM_FORMAT",
+      "site": "lib/agent_memory.js:46",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_LLM_KEY",
+      "family": "env",
+      "name": "AGENT_LLM_KEY",
+      "site": "lib/agent_memory.js:49",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_LLM_KEY_5",
+      "family": "env",
+      "name": "AGENT_LLM_KEY_5",
+      "site": "lib/agent_memory.js:64",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_LLM_RETRIES",
+      "family": "env",
+      "name": "AGENT_LLM_RETRIES",
+      "site": "server.js:6426",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_LLM_TIMEOUT_MS",
+      "family": "env",
+      "name": "AGENT_LLM_TIMEOUT_MS",
+      "site": "server.js:6419",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_LLM_URL",
+      "family": "env",
+      "name": "AGENT_LLM_URL",
+      "site": "lib/agent_memory.js:44",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_MEMO",
+      "family": "env",
+      "name": "AGENT_MEMO",
+      "site": "lib/agent_swarm.js:146",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_MEMORY",
+      "family": "env",
+      "name": "AGENT_MEMORY",
+      "site": "lib/agent_memory.js:28",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_MEMORY_EMBED_DIMS",
+      "family": "env",
+      "name": "AGENT_MEMORY_EMBED_DIMS",
+      "site": "lib/agent_memory.js:71",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_MEMORY_EMBED_KEY",
+      "family": "env",
+      "name": "AGENT_MEMORY_EMBED_KEY",
+      "site": "lib/agent_memory.js:64",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_MEMORY_EMBED_MODEL",
+      "family": "env",
+      "name": "AGENT_MEMORY_EMBED_MODEL",
+      "site": "lib/agent_memory.js:70",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_MEMORY_INDEX",
+      "family": "env",
+      "name": "AGENT_MEMORY_INDEX",
+      "site": "lib/agent_memory.js:122",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_MEMORY_LLM_FORMAT",
+      "family": "env",
+      "name": "AGENT_MEMORY_LLM_FORMAT",
+      "site": "lib/agent_memory.js:41",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_MEMORY_LLM_KEY",
+      "family": "env",
+      "name": "AGENT_MEMORY_LLM_KEY",
+      "site": "lib/agent_memory.js:39",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_MEMORY_LLM_MODEL",
+      "family": "env",
+      "name": "AGENT_MEMORY_LLM_MODEL",
+      "site": "lib/agent_memory.js:40",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_MEMORY_LLM_TIMEOUT_MS",
+      "family": "env",
+      "name": "AGENT_MEMORY_LLM_TIMEOUT_MS",
+      "site": "lib/agent_memory.js:59",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_MEMORY_LLM_URL",
+      "family": "env",
+      "name": "AGENT_MEMORY_LLM_URL",
+      "site": "lib/agent_memory.js:38",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_MODEL",
+      "family": "env",
+      "name": "AGENT_MODEL",
+      "site": "lib/agent_memory.js:50",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_PEER_REPUTATION",
+      "family": "env",
+      "name": "AGENT_PEER_REPUTATION",
+      "site": "lib/agent_reputation.js:161",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_REPUTATION_SCAN_CHUNKS",
+      "family": "env",
+      "name": "AGENT_REPUTATION_SCAN_CHUNKS",
+      "site": "lib/agent_reputation.js:32",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_REPUTATION_SWEEP_MIN",
+      "family": "env",
+      "name": "AGENT_REPUTATION_SWEEP_MIN",
+      "site": "lib/agent_reputation.js:30",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_RESEARCH_DEEP",
+      "family": "env",
+      "name": "AGENT_RESEARCH_DEEP",
+      "site": "lib/agent_research.js:402",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_RESEARCH_ENABLED",
+      "family": "env",
+      "name": "AGENT_RESEARCH_ENABLED",
+      "site": "lib/agent_research.js:22",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_RESEARCH_TIMEOUT_MS",
+      "family": "env",
+      "name": "AGENT_RESEARCH_TIMEOUT_MS",
+      "site": "lib/agent_research.js:21",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_STAKE_USDC",
+      "family": "env",
+      "name": "AGENT_STAKE_USDC",
+      "site": "scripts/agent-loop.mjs:36",
+      "unit": "scripts/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_STALE_PENDING_MS",
+      "family": "env",
+      "name": "AGENT_STALE_PENDING_MS",
+      "site": "server.js:1119",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_SWARM",
+      "family": "env",
+      "name": "AGENT_SWARM",
+      "site": "lib/agent_swarm.js:85",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_SWARM_ALPHA_PRICE",
+      "family": "env",
+      "name": "AGENT_SWARM_ALPHA_PRICE",
+      "site": "lib/agent_swarm.js:269",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_SWARM_BLOG",
+      "family": "env",
+      "name": "AGENT_SWARM_BLOG",
+      "site": "lib/agent_swarm.js:2117",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_SWARM_BLOG_TIP",
+      "family": "env",
+      "name": "AGENT_SWARM_BLOG_TIP",
+      "site": "lib/agent_swarm.js:1262",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_SWARM_BOOTSTRAP_USDC",
+      "family": "env",
+      "name": "AGENT_SWARM_BOOTSTRAP_USDC",
+      "site": "lib/agent_swarm.js:270",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_SWARM_CREATOR_TRADES",
+      "family": "env",
+      "name": "AGENT_SWARM_CREATOR_TRADES",
+      "site": "lib/agent_swarm.js:229",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_SWARM_DAILY_CAP",
+      "family": "env",
+      "name": "AGENT_SWARM_DAILY_CAP",
+      "site": "lib/agent_swarm.js:227",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_SWARM_DM",
+      "family": "env",
+      "name": "AGENT_SWARM_DM",
+      "site": "lib/agent_swarm.js:233",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_SWARM_DM_COOLDOWN_H",
+      "family": "env",
+      "name": "AGENT_SWARM_DM_COOLDOWN_H",
+      "site": "lib/agent_swarm.js:235",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_SWARM_DM_PER_EVENT",
+      "family": "env",
+      "name": "AGENT_SWARM_DM_PER_EVENT",
+      "site": "lib/agent_swarm.js:234",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_SWARM_INTERVAL_MIN",
+      "family": "env",
+      "name": "AGENT_SWARM_INTERVAL_MIN",
+      "site": "lib/agent_swarm.js:236",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_SWARM_KEYS",
+      "family": "env",
+      "name": "AGENT_SWARM_KEYS",
+      "site": "lib/agent_swarm.js:88",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_SWARM_MARKET_MAX_PER_DAY",
+      "family": "env",
+      "name": "AGENT_SWARM_MARKET_MAX_PER_DAY",
+      "site": "lib/agent_swarm.js:938",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_SWARM_MAX_TRADE",
+      "family": "env",
+      "name": "AGENT_SWARM_MAX_TRADE",
+      "site": "lib/agent_swarm.js:226",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_SWARM_REACT",
+      "family": "env",
+      "name": "AGENT_SWARM_REACT",
+      "site": "lib/agent_swarm.js:855",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_SWARM_REACT_MAX",
+      "family": "env",
+      "name": "AGENT_SWARM_REACT_MAX",
+      "site": "lib/agent_swarm.js:856",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_SWARM_REACT_STAKE",
+      "family": "env",
+      "name": "AGENT_SWARM_REACT_STAKE",
+      "site": "lib/agent_swarm.js:857",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_SWARM_SELL",
+      "family": "env",
+      "name": "AGENT_SWARM_SELL",
+      "site": "lib/agent_swarm.js:1011",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_SWARM_WC_MAX_SIGNALS",
+      "family": "env",
+      "name": "AGENT_SWARM_WC_MAX_SIGNALS",
+      "site": "lib/agent_swarm.js:1856",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_SWARM_WC_SIGNAL_COOLDOWN_MIN",
+      "family": "env",
+      "name": "AGENT_SWARM_WC_SIGNAL_COOLDOWN_MIN",
+      "site": "lib/agent_swarm.js:1857",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_TOPUP_COOLDOWN_H",
+      "family": "env",
+      "name": "AGENT_TOPUP_COOLDOWN_H",
+      "site": "server.js:1117",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_TOPUP_DAILY_CAP_USDC",
+      "family": "env",
+      "name": "AGENT_TOPUP_DAILY_CAP_USDC",
+      "site": "server.js:1118",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_WALLET_FLOOR_USDC",
+      "family": "env",
+      "name": "AGENT_WALLET_FLOOR_USDC",
+      "site": "server.js:1115",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:AGENT_WALLET_TARGET_USDC",
+      "family": "env",
+      "name": "AGENT_WALLET_TARGET_USDC",
+      "site": "server.js:1116",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:ALERT_WEBHOOK_URL",
+      "family": "env",
+      "name": "ALERT_WEBHOOK_URL",
+      "site": "server.js:1105",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:ALLOWANCE_CACHE_TTL_MS",
+      "family": "env",
+      "name": "ALLOWANCE_CACHE_TTL_MS",
+      "site": "server.js:982",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:ALLOWED_ORIGINS",
+      "family": "env",
+      "name": "ALLOWED_ORIGINS",
+      "site": "server.js:273",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:ALPHAI_API_KEY",
+      "family": "env",
+      "name": "ALPHAI_API_KEY",
+      "site": "lib/agent_research.js:33",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:ALPHA_CREATOR_HANDLE",
+      "family": "env",
+      "name": "ALPHA_CREATOR_HANDLE",
+      "site": "lib/alpha.js:53",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:ALPHA_PAID_ENABLED",
+      "family": "env",
+      "name": "ALPHA_PAID_ENABLED",
+      "site": "lib/alpha.js:168",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:ALPHA_PRICE_USDC",
+      "family": "env",
+      "name": "ALPHA_PRICE_USDC",
+      "site": "lib/alpha.js:52",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:APP_BASE_URL",
+      "family": "env",
+      "name": "APP_BASE_URL",
+      "site": "lib/creator_signals.js:48",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:ARCHIVE_AFTER_DAYS",
+      "family": "env",
+      "name": "ARCHIVE_AFTER_DAYS",
+      "site": "server.js:5329",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:ARC_EXPLORER_API",
+      "family": "env",
+      "name": "ARC_EXPLORER_API",
+      "site": "server.js:9982",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:ARC_EXPLORER_TX",
+      "family": "env",
+      "name": "ARC_EXPLORER_TX",
+      "site": "server.js:9983",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:ARC_PUBLIC_RPC_URL",
+      "family": "env",
+      "name": "ARC_PUBLIC_RPC_URL",
+      "site": "scripts/backfill_invest_funding.mjs:23",
+      "unit": "scripts/",
+      "detail": null
+    },
+    {
+      "id": "env:ARC_RPC_URL",
+      "family": "env",
+      "name": "ARC_RPC_URL",
+      "site": "scripts/backfill_invest_funding.mjs:22",
+      "unit": "scripts/",
+      "detail": null
+    },
+    {
+      "id": "env:BASE_URL",
+      "family": "env",
+      "name": "BASE_URL",
+      "site": "scripts/agent-loop.mjs:33",
+      "unit": "scripts/",
+      "detail": null
+    },
+    {
+      "id": "env:BLOCKSCOUT_API_KEY",
+      "family": "env",
+      "name": "BLOCKSCOUT_API_KEY",
+      "site": "server.js:9996",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:BLOG_BODY_MAX",
+      "family": "env",
+      "name": "BLOG_BODY_MAX",
+      "site": "lib/blog.js:36",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:BLOG_ENABLED",
+      "family": "env",
+      "name": "BLOG_ENABLED",
+      "site": "lib/blog.js:35",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:BUYER_PRIVATE_KEY",
+      "family": "env",
+      "name": "BUYER_PRIVATE_KEY",
+      "site": "scripts/agent-loop.mjs:35",
+      "unit": "scripts/",
+      "detail": null
+    },
+    {
+      "id": "env:CACHE_NOTIF_PER_USER",
+      "family": "env",
+      "name": "CACHE_NOTIF_PER_USER",
+      "site": "lib/cache.js:24",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:CACHE_TRADES_CAP",
+      "family": "env",
+      "name": "CACHE_TRADES_CAP",
+      "site": "lib/cache.js:23",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:CIRCLE_AGENT_8004_MINT",
+      "family": "env",
+      "name": "CIRCLE_AGENT_8004_MINT",
+      "site": "lib/agent_swarm.js:395",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:CIRCLE_AGENT_CHAIN",
+      "family": "env",
+      "name": "CIRCLE_AGENT_CHAIN",
+      "site": "lib/circle_agent_wallet.js:32",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:CIRCLE_AGENT_LOCKOUT_MS",
+      "family": "env",
+      "name": "CIRCLE_AGENT_LOCKOUT_MS",
+      "site": "lib/circle_agent_wallet.js:176",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:CIRCLE_AGENT_SESSION_B64",
+      "family": "env",
+      "name": "CIRCLE_AGENT_SESSION_B64",
+      "site": "lib/circle_agent_wallet.js:81",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:CIRCLE_AGENT_WALLETS",
+      "family": "env",
+      "name": "CIRCLE_AGENT_WALLETS",
+      "site": "lib/circle_agent_wallet.js:54",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:CIRCLE_API_KEY",
+      "family": "env",
+      "name": "CIRCLE_API_KEY",
+      "site": "lib/swap.js:37",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:CIRCLE_CLI_BIN",
+      "family": "env",
+      "name": "CIRCLE_CLI_BIN",
+      "site": "lib/circle_agent_wallet.js:35",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:CIRCLE_CLI_HOME",
+      "family": "env",
+      "name": "CIRCLE_CLI_HOME",
+      "site": "lib/circle_agent_wallet.js:44",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:CIRCLE_ENTITY_SECRET",
+      "family": "env",
+      "name": "CIRCLE_ENTITY_SECRET",
+      "site": "lib/auth_verify.js:39",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:CIRCLE_WEBHOOK_ENFORCE",
+      "family": "env",
+      "name": "CIRCLE_WEBHOOK_ENFORCE",
+      "site": "server.js:4962",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:CMC_API_KEY",
+      "family": "env",
+      "name": "CMC_API_KEY",
+      "site": "lib/crypto_oracle.js:5",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:COMMENTS_ENABLED",
+      "family": "env",
+      "name": "COMMENTS_ENABLED",
+      "site": "lib/comments.js:41",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:COMMENT_MAX_LEN",
+      "family": "env",
+      "name": "COMMENT_MAX_LEN",
+      "site": "lib/comments.js:44",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:COMMENT_TARGET_TYPES",
+      "family": "env",
+      "name": "COMMENT_TARGET_TYPES",
+      "site": "lib/comments.js:46",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:COMPOSIO_API_KEY",
+      "family": "env",
+      "name": "COMPOSIO_API_KEY",
+      "site": "lib/agent_research.js:34",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:COPY_FEE_USDC",
+      "family": "env",
+      "name": "COPY_FEE_USDC",
+      "site": "lib/copytrade.js:51",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:COPY_TRADE_ENABLED",
+      "family": "env",
+      "name": "COPY_TRADE_ENABLED",
+      "site": "lib/copytrade.js:48",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:DATABASE_CA_CERT",
+      "family": "env",
+      "name": "DATABASE_CA_CERT",
+      "site": "lib/neon_supabase_adapter.js:392",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:DATABASE_URL",
+      "family": "env",
+      "name": "DATABASE_URL",
+      "site": "lib/x402.js:46",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:DEBUG_AUTH",
+      "family": "env",
+      "name": "DEBUG_AUTH",
+      "site": "server.js:471",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:DEPOSIT_AMOUNT",
+      "family": "env",
+      "name": "DEPOSIT_AMOUNT",
+      "site": "scripts/x402-buyer.mjs:28",
+      "unit": "scripts/",
+      "detail": null
+    },
+    {
+      "id": "env:DIRECTOR_GUARANTEE_ENABLED",
+      "family": "env",
+      "name": "DIRECTOR_GUARANTEE_ENABLED",
+      "site": "server.js:8757",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:DIRECTOR_PAID_ENABLED",
+      "family": "env",
+      "name": "DIRECTOR_PAID_ENABLED",
+      "site": "server.js:8753",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:DIRECTOR_PRICE_USDC",
+      "family": "env",
+      "name": "DIRECTOR_PRICE_USDC",
+      "site": "server.js:8603",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:DYNO",
+      "family": "env",
+      "name": "DYNO",
+      "site": "lib/background.js:21",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:ECONOMY_FEED_TTL_MS",
+      "family": "env",
+      "name": "ECONOMY_FEED_TTL_MS",
+      "site": "server.js:9984",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:ERC8004_SCAN_CHUNKS",
+      "family": "env",
+      "name": "ERC8004_SCAN_CHUNKS",
+      "site": "server.js:6509",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:EXA_API_KEY",
+      "family": "env",
+      "name": "EXA_API_KEY",
+      "site": "lib/agent_research.js:28",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:FACTORY_ADDRESS",
+      "family": "env",
+      "name": "FACTORY_ADDRESS",
+      "site": "server.js:1217",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:FIRECRAWL_API_KEY",
+      "family": "env",
+      "name": "FIRECRAWL_API_KEY",
+      "site": "lib/agent_research.js:32",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:GAMMA_RETRIES",
+      "family": "env",
+      "name": "GAMMA_RETRIES",
+      "site": "lib/polymarket_client.js:27",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:GAMMA_STALE_TTL_MS",
+      "family": "env",
+      "name": "GAMMA_STALE_TTL_MS",
+      "site": "lib/polymarket_client.js:28",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:GAMMA_TIMEOUT_MS",
+      "family": "env",
+      "name": "GAMMA_TIMEOUT_MS",
+      "site": "lib/polymarket_client.js:26",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:GOOGLE_API_KEY",
+      "family": "env",
+      "name": "GOOGLE_API_KEY",
+      "site": "lib/agent_memory.js:64",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:GOOGLE_CLIENT_ID",
+      "family": "env",
+      "name": "GOOGLE_CLIENT_ID",
+      "site": "server.js:731",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:GOOGLE_CLIENT_SECRET",
+      "family": "env",
+      "name": "GOOGLE_CLIENT_SECRET",
+      "site": "lib/auth_verify.js:39",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:HEROKU_SLUG_COMMIT",
+      "family": "env",
+      "name": "HEROKU_SLUG_COMMIT",
+      "site": "lib/observability.js:23",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:HOUSE_AGENT",
+      "family": "env",
+      "name": "HOUSE_AGENT",
+      "site": "server.js:4763",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:HOUSE_AGENT_ALPHA_PRICE",
+      "family": "env",
+      "name": "HOUSE_AGENT_ALPHA_PRICE",
+      "site": "server.js:9514",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:HOUSE_AGENT_DAILY_CAP",
+      "family": "env",
+      "name": "HOUSE_AGENT_DAILY_CAP",
+      "site": "server.js:9669",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:HOUSE_AGENT_INTERVAL_MIN",
+      "family": "env",
+      "name": "HOUSE_AGENT_INTERVAL_MIN",
+      "site": "server.js:9232",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:HOUSE_AGENT_MIN_EDGE",
+      "family": "env",
+      "name": "HOUSE_AGENT_MIN_EDGE",
+      "site": "server.js:9668",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:INVEST_ROSTER_URL",
+      "family": "env",
+      "name": "INVEST_ROSTER_URL",
+      "site": "scripts/backfill_invest_funding.mjs:20",
+      "unit": "scripts/",
+      "detail": null
+    },
+    {
+      "id": "env:KIT_KEY",
+      "family": "env",
+      "name": "KIT_KEY",
+      "site": "lib/swap.js:25",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:LOG_BANNERS",
+      "family": "env",
+      "name": "LOG_BANNERS",
+      "site": "lib/agent_swarm.js:251",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:LOG_LEVEL",
+      "family": "env",
+      "name": "LOG_LEVEL",
+      "site": "lib/observability.js:61",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:MARKETS_ACTIVITY_TTL_MS",
+      "family": "env",
+      "name": "MARKETS_ACTIVITY_TTL_MS",
+      "site": "server.js:2587",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:MARKET_LIQUIDITY_B",
+      "family": "env",
+      "name": "MARKET_LIQUIDITY_B",
+      "site": "server.js:1557",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:MASSIVE_API_KEY",
+      "family": "env",
+      "name": "MASSIVE_API_KEY",
+      "site": "lib/agent_research.js:31",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:NEON_DATABASE_URL",
+      "family": "env",
+      "name": "NEON_DATABASE_URL",
+      "site": "lib/x402.js:46",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:NODE_ENV",
+      "family": "env",
+      "name": "NODE_ENV",
+      "site": "lib/observability.js:22",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:OPENSEARCH_CA_CERT",
+      "family": "env",
+      "name": "OPENSEARCH_CA_CERT",
+      "site": "lib/opensearch.js:13",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:OPENSEARCH_INSECURE_TLS",
+      "family": "env",
+      "name": "OPENSEARCH_INSECURE_TLS",
+      "site": "lib/opensearch.js:14",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:OPENSEARCH_URL",
+      "family": "env",
+      "name": "OPENSEARCH_URL",
+      "site": "lib/opensearch.js:4",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:PG_POOL_MAX",
+      "family": "env",
+      "name": "PG_POOL_MAX",
+      "site": "lib/neon_supabase_adapter.js:412",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:PLATFORM_TAKE_RATE_BPS",
+      "family": "env",
+      "name": "PLATFORM_TAKE_RATE_BPS",
+      "site": "lib/payments.js:26",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:PORT",
+      "family": "env",
+      "name": "PORT",
+      "site": "server.js:8418",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:PRIVATE_KEY",
+      "family": "env",
+      "name": "PRIVATE_KEY",
+      "site": "scripts/backfill_invest_funding.mjs:29",
+      "unit": "scripts/",
+      "detail": null
+    },
+    {
+      "id": "env:PULS_SESSION_SECRET",
+      "family": "env",
+      "name": "PULS_SESSION_SECRET",
+      "site": "lib/auth_verify.js:36",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:QUICKNODE_WEBHOOK_SECRET",
+      "family": "env",
+      "name": "QUICKNODE_WEBHOOK_SECRET",
+      "site": "server.js:5242",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:RATE_LIMIT_ACTIVATE",
+      "family": "env",
+      "name": "RATE_LIMIT_ACTIVATE",
+      "site": "server.js:198",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:RATE_LIMIT_GENERAL",
+      "family": "env",
+      "name": "RATE_LIMIT_GENERAL",
+      "site": "server.js:168",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:RATE_LIMIT_STRICT",
+      "family": "env",
+      "name": "RATE_LIMIT_STRICT",
+      "site": "server.js:177",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:RATE_LIMIT_TRADE",
+      "family": "env",
+      "name": "RATE_LIMIT_TRADE",
+      "site": "server.js:189",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:REDIS_CA_CERT",
+      "family": "env",
+      "name": "REDIS_CA_CERT",
+      "site": "lib/redis.js:22",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:REDIS_URL",
+      "family": "env",
+      "name": "REDIS_URL",
+      "site": "lib/redis.js:6",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:REFERRALS_ENABLED",
+      "family": "env",
+      "name": "REFERRALS_ENABLED",
+      "site": "lib/referrals.js:33",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:REFERRAL_BASE_URL",
+      "family": "env",
+      "name": "REFERRAL_BASE_URL",
+      "site": "lib/creator_signals.js:48",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:SAGE_AGENT",
+      "family": "env",
+      "name": "SAGE_AGENT",
+      "site": "server.js:4764",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:SENTRY_DSN",
+      "family": "env",
+      "name": "SENTRY_DSN",
+      "site": "lib/observability.js:21",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:SERPER_API_KEY",
+      "family": "env",
+      "name": "SERPER_API_KEY",
+      "site": "lib/agent_research.js:30",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:SIGNALS_ENABLED",
+      "family": "env",
+      "name": "SIGNALS_ENABLED",
+      "site": "lib/creator_signals.js:36",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:SIGNALS_PAID_ENABLED",
+      "family": "env",
+      "name": "SIGNALS_PAID_ENABLED",
+      "site": "lib/creator_signals.js:40",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:SIGNAL_REGISTRY_ADDRESS",
+      "family": "env",
+      "name": "SIGNAL_REGISTRY_ADDRESS",
+      "site": "lib/creator_signals.js:41",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:STREAMS_ENABLED",
+      "family": "env",
+      "name": "STREAMS_ENABLED",
+      "site": "lib/streaming.js:38",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:STREAMS_PAID_ENABLED",
+      "family": "env",
+      "name": "STREAMS_PAID_ENABLED",
+      "site": "lib/streaming.js:43",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:STREAM_AGENT_ENABLED",
+      "family": "env",
+      "name": "STREAM_AGENT_ENABLED",
+      "site": "lib/streaming_agent.js:28",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:STREAM_AGENT_INTERVAL_MIN",
+      "family": "env",
+      "name": "STREAM_AGENT_INTERVAL_MIN",
+      "site": "lib/streaming_agent.js:29",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:STREAM_AGENT_MAX_TICKS",
+      "family": "env",
+      "name": "STREAM_AGENT_MAX_TICKS",
+      "site": "lib/streaming_agent.js:31",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:STREAM_AGENT_TICK_SEC",
+      "family": "env",
+      "name": "STREAM_AGENT_TICK_SEC",
+      "site": "lib/streaming_agent.js:30",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:STREAM_MAX_CAP_USDC",
+      "family": "env",
+      "name": "STREAM_MAX_CAP_USDC",
+      "site": "lib/streaming.js:59",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:STREAM_MAX_RATE_USDC",
+      "family": "env",
+      "name": "STREAM_MAX_RATE_USDC",
+      "site": "lib/streaming.js:58",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:STREAM_MAX_TICK_GAP_SEC",
+      "family": "env",
+      "name": "STREAM_MAX_TICK_GAP_SEC",
+      "site": "lib/streaming.js:55",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:STREAM_RECONCILE_SEC",
+      "family": "env",
+      "name": "STREAM_RECONCILE_SEC",
+      "site": "lib/streaming.js:56",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:STREAM_SETTLE_THRESHOLD_USDC",
+      "family": "env",
+      "name": "STREAM_SETTLE_THRESHOLD_USDC",
+      "site": "lib/streaming.js:49",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:STREAM_STALE_SEC",
+      "family": "env",
+      "name": "STREAM_STALE_SEC",
+      "site": "lib/streaming.js:52",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:SUPABASE_ANON_KEY",
+      "family": "env",
+      "name": "SUPABASE_ANON_KEY",
+      "site": "scripts/backfill-opensearch.js:8",
+      "unit": "scripts/",
+      "detail": null
+    },
+    {
+      "id": "env:SUPABASE_SERVICE_KEY",
+      "family": "env",
+      "name": "SUPABASE_SERVICE_KEY",
+      "site": "lib/x402.js:49",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:SUPABASE_URL",
+      "family": "env",
+      "name": "SUPABASE_URL",
+      "site": "lib/auth_verify.js:105",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:SUPPORT_ENABLED",
+      "family": "env",
+      "name": "SUPPORT_ENABLED",
+      "site": "lib/support.js:38",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:SUPPORT_MAX_LEN",
+      "family": "env",
+      "name": "SUPPORT_MAX_LEN",
+      "site": "lib/support.js:41",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:SUPPORT_SUBJECT_MAX",
+      "family": "env",
+      "name": "SUPPORT_SUBJECT_MAX",
+      "site": "lib/support.js:45",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:SWAP_ENABLED",
+      "family": "env",
+      "name": "SWAP_ENABLED",
+      "site": "lib/swap.js:26",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:TAVILY_API_KEY",
+      "family": "env",
+      "name": "TAVILY_API_KEY",
+      "site": "lib/agent_research.js:29",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:TIPS_ENABLED",
+      "family": "env",
+      "name": "TIPS_ENABLED",
+      "site": "lib/tips.js:30",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:TIP_PRESETS",
+      "family": "env",
+      "name": "TIP_PRESETS",
+      "site": "lib/tips.js:33",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:TOPUP_FALLBACK_USDC",
+      "family": "env",
+      "name": "TOPUP_FALLBACK_USDC",
+      "site": "scripts/topup_agents.mjs:56",
+      "unit": "scripts/",
+      "detail": null
+    },
+    {
+      "id": "env:TOPUP_INCLUDE",
+      "family": "env",
+      "name": "TOPUP_INCLUDE",
+      "site": "scripts/topup_agents.mjs:65",
+      "unit": "scripts/",
+      "detail": null
+    },
+    {
+      "id": "env:TOPUP_INTERVAL_MIN",
+      "family": "env",
+      "name": "TOPUP_INTERVAL_MIN",
+      "site": "scripts/topup_agents.mjs:53",
+      "unit": "scripts/",
+      "detail": null
+    },
+    {
+      "id": "env:TOPUP_MIN_USDC",
+      "family": "env",
+      "name": "TOPUP_MIN_USDC",
+      "site": "scripts/topup_agents.mjs:52",
+      "unit": "scripts/",
+      "detail": null
+    },
+    {
+      "id": "env:TREASURY_MIN_USDC",
+      "family": "env",
+      "name": "TREASURY_MIN_USDC",
+      "site": "server.js:1104",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:UMA_ADAPTER_ADDRESS",
+      "family": "env",
+      "name": "UMA_ADAPTER_ADDRESS",
+      "site": "server.js:1249",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:UMA_OOV2_ADDRESS",
+      "family": "env",
+      "name": "UMA_OOV2_ADDRESS",
+      "site": "server.js:1250",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:UMA_RESOLUTION",
+      "family": "env",
+      "name": "UMA_RESOLUTION",
+      "site": "server.js:1248",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:USDC_ADDRESS",
+      "family": "env",
+      "name": "USDC_ADDRESS",
+      "site": "lib/agent_bond.js:31",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:VALKEY_CA_CERT",
+      "family": "env",
+      "name": "VALKEY_CA_CERT",
+      "site": "lib/redis.js:22",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:VALKEY_INSECURE_TLS",
+      "family": "env",
+      "name": "VALKEY_INSECURE_TLS",
+      "site": "lib/redis.js:23",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:VALKEY_URL",
+      "family": "env",
+      "name": "VALKEY_URL",
+      "site": "lib/redis.js:6",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:WALLET_ACCOUNT_TYPE",
+      "family": "env",
+      "name": "WALLET_ACCOUNT_TYPE",
+      "site": "server.js:948",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:WALLET_SET_ID",
+      "family": "env",
+      "name": "WALLET_SET_ID",
+      "site": "server.js:938",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:WELCOME_BONUS_ENABLED",
+      "family": "env",
+      "name": "WELCOME_BONUS_ENABLED",
+      "site": "server.js:2337",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:WELCOME_BONUS_USDC",
+      "family": "env",
+      "name": "WELCOME_BONUS_USDC",
+      "site": "server.js:2336",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:WELCOME_DAILY_CAP_USDC",
+      "family": "env",
+      "name": "WELCOME_DAILY_CAP_USDC",
+      "site": "server.js:2339",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:WELCOME_TREASURY_FLOOR",
+      "family": "env",
+      "name": "WELCOME_TREASURY_FLOOR",
+      "site": "server.js:2338",
+      "unit": "server.js",
+      "detail": null
+    },
+    {
+      "id": "env:WORKER_SPLIT",
+      "family": "env",
+      "name": "WORKER_SPLIT",
+      "site": "lib/background.js:19",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:X402_CLAIM_MAX_BLOCKS",
+      "family": "env",
+      "name": "X402_CLAIM_MAX_BLOCKS",
+      "site": "lib/x402_signals.js:62",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:X402_CLAIM_SCAN_BLOCKS",
+      "family": "env",
+      "name": "X402_CLAIM_SCAN_BLOCKS",
+      "site": "lib/x402_signals.js:61",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:X402_MARKETS_URL",
+      "family": "env",
+      "name": "X402_MARKETS_URL",
+      "site": "lib/circle_agent_wallet.js:363",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:X402_RESEARCH_PRICE",
+      "family": "env",
+      "name": "X402_RESEARCH_PRICE",
+      "site": "lib/x402_research.js:19",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "env:X402_SELLER_ADDRESS",
+      "family": "env",
+      "name": "X402_SELLER_ADDRESS",
+      "site": "lib/alpha.js:200",
+      "unit": "lib/",
+      "detail": null
+    },
+    {
+      "id": "error:lib/agent_bond.js#executeOnRail:throw new Error(`${pending} pending Circle tx(s) — deferring",
+      "family": "error-path",
+      "name": "executeOnRail",
+      "site": "lib/agent_bond.js:230",
+      "unit": "lib/",
+      "detail": "throw new Error(`${pending} pending Circle tx(s) — deferring agent-wallet bond`);"
+    },
+    {
+      "id": "error:lib/agent_duel.js#executeOnRail:throw new Error(`${pending} pending Circle tx(s) — deferring",
+      "family": "error-path",
+      "name": "executeOnRail",
+      "site": "lib/agent_duel.js:242",
+      "unit": "lib/",
+      "detail": "throw new Error(`${pending} pending Circle tx(s) — deferring agent-wallet stake`);"
+    },
+    {
+      "id": "error:lib/agent_memory.js#ensureIndex:throw new Error('OpenSearch client unavailable');",
+      "family": "error-path",
+      "name": "ensureIndex",
+      "site": "lib/agent_memory.js:80",
+      "unit": "lib/",
+      "detail": "throw new Error('OpenSearch client unavailable');"
+    },
+    {
+      "id": "error:lib/agent_memory.js#ensureIndex:throw new Error(`mem0 index setup failed: ${e.message}`);",
+      "family": "error-path",
+      "name": "ensureIndex",
+      "site": "lib/agent_memory.js:105",
+      "unit": "lib/",
+      "detail": "throw new Error(`mem0 index setup failed: ${e.message}`);"
+    },
+    {
+      "id": "error:lib/agent_memory.js#getMemory:throw new Error('OpenSearch client unavailable');",
+      "family": "error-path",
+      "name": "getMemory",
+      "site": "lib/agent_memory.js:115",
+      "unit": "lib/",
+      "detail": "throw new Error('OpenSearch client unavailable');"
+    },
+    {
+      "id": "error:lib/agent_memory.js#getMemory:throw new Error('no Gemini embedder key (set AGENT_MEMORY_EM",
+      "family": "error-path",
+      "name": "getMemory",
+      "site": "lib/agent_memory.js:119",
+      "unit": "lib/",
+      "detail": "throw new Error('no Gemini embedder key (set AGENT_MEMORY_EMBED_KEY / GOOGLE_API_KEY / AGENT_LLM_KEY_5)');"
+    },
+    {
+      "id": "error:lib/agent_memory.js#getMemory:throw new Error('no OpenAI-compatible distiller LLM configur",
+      "family": "error-path",
+      "name": "getMemory",
+      "site": "lib/agent_memory.js:117",
+      "unit": "lib/",
+      "detail": "throw new Error('no OpenAI-compatible distiller LLM configured (set AGENT_MEMORY_LLM_URL/KEY/MODEL)');"
+    },
+    {
+      "id": "error:lib/agent_reputation.js#initAgentReputation:throw new Error(error.message);",
+      "family": "error-path",
+      "name": "initAgentReputation",
+      "site": "lib/agent_reputation.js:461",
+      "unit": "lib/",
+      "detail": "throw new Error(error.message);"
+    },
+    {
+      "id": "error:lib/agent_research.js#fetchText:throw new Error(`HTTP ${r.status}`);",
+      "family": "error-path",
+      "name": "fetchText",
+      "site": "lib/agent_research.js:49",
+      "unit": "lib/",
+      "detail": "throw new Error(`HTTP ${r.status}`);"
+    },
+    {
+      "id": "error:lib/agent_swarm.js#usdcTransferWithMemo:throw new Error(`${pending} pending Circle tx(s) — deferring",
+      "family": "error-path",
+      "name": "usdcTransferWithMemo",
+      "site": "lib/agent_swarm.js:165",
+      "unit": "lib/",
+      "detail": "throw new Error(`${pending} pending Circle tx(s) — deferring agent-wallet payment`);"
+    },
+    {
+      "id": "error:lib/agent_swarm.js#usdcTransferWithMemo:throw new Error(`CIRCLE_AGENT_WALLET_ADDRESS_${opts.agentKey",
+      "family": "error-path",
+      "name": "usdcTransferWithMemo",
+      "site": "lib/agent_swarm.js:163",
+      "unit": "lib/",
+      "detail": "throw new Error(`CIRCLE_AGENT_WALLET_ADDRESS_${opts.agentKey.toUpperCase()} is not set`);"
+    },
+    {
+      "id": "error:lib/alpha.js#getUnlockRow:throw error;",
+      "family": "error-path",
+      "name": "getUnlockRow",
+      "site": "lib/alpha.js:212",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/alpha.js#unlockedIdsFor:throw error;",
+      "family": "error-path",
+      "name": "unlockedIdsFor",
+      "site": "lib/alpha.js:228",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/api_keys.js#registerApiKeys:throw error;",
+      "family": "error-path",
+      "name": "registerApiKeys",
+      "site": "lib/api_keys.js:91",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/api_keys.js#registerApiKeys:throw error;~2",
+      "family": "error-path",
+      "name": "registerApiKeys",
+      "site": "lib/api_keys.js:148",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/auth_verify.js#getSupabaseJwks:throw new Error(`JWKS fetch failed: HTTP ${res.status}`);",
+      "family": "error-path",
+      "name": "getSupabaseJwks",
+      "site": "lib/auth_verify.js:85",
+      "unit": "lib/",
+      "detail": "throw new Error(`JWKS fetch failed: HTTP ${res.status}`);"
+    },
+    {
+      "id": "error:lib/blog.js#createPostInternal:throw error;",
+      "family": "error-path",
+      "name": "createPostInternal",
+      "site": "lib/blog.js:159",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/blog.js#createPostInternal:throw new Error('Title and body are required');",
+      "family": "error-path",
+      "name": "createPostInternal",
+      "site": "lib/blog.js:145",
+      "unit": "lib/",
+      "detail": "throw new Error('Title and body are required');"
+    },
+    {
+      "id": "error:lib/blog.js#registerBlog:throw error;",
+      "family": "error-path",
+      "name": "registerBlog",
+      "site": "lib/blog.js:201",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/blog.js#registerBlog:throw error;~2",
+      "family": "error-path",
+      "name": "registerBlog",
+      "site": "lib/blog.js:249",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/circle_agent_wallet.js#execCliJson:throw new Error(`circle CLI returned non-JSON output: ${out.",
+      "family": "error-path",
+      "name": "execCliJson",
+      "site": "lib/circle_agent_wallet.js:166",
+      "unit": "lib/",
+      "detail": "throw new Error(`circle CLI returned non-JSON output: ${out.slice(0, 200)}`);"
+    },
+    {
+      "id": "error:lib/circle_agent_wallet.js#executeContract:throw e;",
+      "family": "error-path",
+      "name": "executeContract",
+      "site": "lib/circle_agent_wallet.js:218",
+      "unit": "lib/",
+      "detail": "throw e;"
+    },
+    {
+      "id": "error:lib/circle_agent_wallet.js#executeContract:throw new Error('executeContract: signature/contract/address",
+      "family": "error-path",
+      "name": "executeContract",
+      "site": "lib/circle_agent_wallet.js:195",
+      "unit": "lib/",
+      "detail": "throw new Error('executeContract: signature/contract/address are required');"
+    },
+    {
+      "id": "error:lib/circle_agent_wallet.js#executeContract:throw new Error(`circle API lockout cooldown active (${Math.",
+      "family": "error-path",
+      "name": "executeContract",
+      "site": "lib/circle_agent_wallet.js:192",
+      "unit": "lib/",
+      "detail": "throw new Error(`circle API lockout cooldown active (${Math.ceil((_lockoutUntil - Date.now()) / 1000)}s left)`);"
+    },
+    {
+      "id": "error:lib/circle_agent_wallet.js#executeContract:throw new Error(`wallet execute state=${tx.state} (tx ${tx.i",
+      "family": "error-path",
+      "name": "executeContract",
+      "site": "lib/circle_agent_wallet.js:224",
+      "unit": "lib/",
+      "detail": "throw new Error(`wallet execute state=${tx.state} (tx ${tx.id})`);"
+    },
+    {
+      "id": "error:lib/circle_agent_wallet.js#executeContract:throw new Error(`wallet execute: unexpected output ${JSON.st",
+      "family": "error-path",
+      "name": "executeContract",
+      "site": "lib/circle_agent_wallet.js:221",
+      "unit": "lib/",
+      "detail": "throw new Error(`wallet execute: unexpected output ${JSON.stringify(parsed).slice(0, 200)}`);"
+    },
+    {
+      "id": "error:lib/circle_agent_wallet.js#payService:throw e;",
+      "family": "error-path",
+      "name": "payService",
+      "site": "lib/circle_agent_wallet.js:244",
+      "unit": "lib/",
+      "detail": "throw e;"
+    },
+    {
+      "id": "error:lib/circle_agent_wallet.js#payService:throw new Error('payService: url and address are required');",
+      "family": "error-path",
+      "name": "payService",
+      "site": "lib/circle_agent_wallet.js:238",
+      "unit": "lib/",
+      "detail": "throw new Error('payService: url and address are required');"
+    },
+    {
+      "id": "error:lib/circle_agent_wallet.js#payService:throw new Error(`circle API lockout cooldown active (${Math.",
+      "family": "error-path",
+      "name": "payService",
+      "site": "lib/circle_agent_wallet.js:235",
+      "unit": "lib/",
+      "detail": "throw new Error(`circle API lockout cooldown active (${Math.ceil((_lockoutUntil - Date.now()) / 1000)}s left)`);"
+    },
+    {
+      "id": "error:lib/circle_agent_wallet.js#payService:throw new Error(`services pay failed: ${JSON.stringify(parse",
+      "family": "error-path",
+      "name": "payService",
+      "site": "lib/circle_agent_wallet.js:249",
+      "unit": "lib/",
+      "detail": "throw new Error(`services pay failed: ${JSON.stringify(parsed).slice(0, 200)}`);"
+    },
+    {
+      "id": "error:lib/comments.js#registerComments:throw error;",
+      "family": "error-path",
+      "name": "registerComments",
+      "site": "lib/comments.js:147",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/comments.js#registerComments:throw error;~2",
+      "family": "error-path",
+      "name": "registerComments",
+      "site": "lib/comments.js:260",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/comments.js#registerComments:throw error;~3",
+      "family": "error-path",
+      "name": "registerComments",
+      "site": "lib/comments.js:314",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/comments.js#registerComments:throw insErr;",
+      "family": "error-path",
+      "name": "registerComments",
+      "site": "lib/comments.js:354",
+      "unit": "lib/",
+      "detail": "throw insErr;"
+    },
+    {
+      "id": "error:lib/copytrade.js#ensureApproval:throw new Error('USDC approval transaction failed');",
+      "family": "error-path",
+      "name": "ensureApproval",
+      "site": "lib/copytrade.js:104",
+      "unit": "lib/",
+      "detail": "throw new Error('USDC approval transaction failed');"
+    },
+    {
+      "id": "error:lib/copytrade.js#listActiveFollowers:throw error;",
+      "family": "error-path",
+      "name": "listActiveFollowers",
+      "site": "lib/copytrade.js:82",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/copytrade.js#registerCopyTrade:throw error;",
+      "family": "error-path",
+      "name": "registerCopyTrade",
+      "site": "lib/copytrade.js:273",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/copytrade.js#registerCopyTrade:throw error;~2",
+      "family": "error-path",
+      "name": "registerCopyTrade",
+      "site": "lib/copytrade.js:294",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/copytrade.js#registerCopyTrade:throw error;~3",
+      "family": "error-path",
+      "name": "registerCopyTrade",
+      "site": "lib/copytrade.js:313",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/copytrade.js#registerCopyTrade:throw error;~4",
+      "family": "error-path",
+      "name": "registerCopyTrade",
+      "site": "lib/copytrade.js:331",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/copytrade.js#registerCopyTrade:throw error;~5",
+      "family": "error-path",
+      "name": "registerCopyTrade",
+      "site": "lib/copytrade.js:351",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/creator_signals.js#registerCreatorSignals:throw error;",
+      "family": "error-path",
+      "name": "registerCreatorSignals",
+      "site": "lib/creator_signals.js:347",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/creator_signals.js#registerCreatorSignals:throw error;~2",
+      "family": "error-path",
+      "name": "registerCreatorSignals",
+      "site": "lib/creator_signals.js:369",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/creator_signals.js#registerCreatorSignals:throw error;~3",
+      "family": "error-path",
+      "name": "registerCreatorSignals",
+      "site": "lib/creator_signals.js:429",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/creator_signals.js#registerCreatorSignals:throw error;~4",
+      "family": "error-path",
+      "name": "registerCreatorSignals",
+      "site": "lib/creator_signals.js:473",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/creator_signals.js#registerCreatorSignals:throw error;~5",
+      "family": "error-path",
+      "name": "registerCreatorSignals",
+      "site": "lib/creator_signals.js:515",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/creator_signals.js#registerCreatorSignals:throw error;~6",
+      "family": "error-path",
+      "name": "registerCreatorSignals",
+      "site": "lib/creator_signals.js:590",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/creator_signals.js#registerCreatorSignals:throw error;~7",
+      "family": "error-path",
+      "name": "registerCreatorSignals",
+      "site": "lib/creator_signals.js:614",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/creator_signals.js#registerCreatorSignals:throw error;~8",
+      "family": "error-path",
+      "name": "registerCreatorSignals",
+      "site": "lib/creator_signals.js:812",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/creator_signals.js#registerCreatorSignals:throw uErr;",
+      "family": "error-path",
+      "name": "registerCreatorSignals",
+      "site": "lib/creator_signals.js:501",
+      "unit": "lib/",
+      "detail": "throw uErr;"
+    },
+    {
+      "id": "error:lib/creator_signals.js#registerCreatorSignals:throw uErr;~2",
+      "family": "error-path",
+      "name": "registerCreatorSignals",
+      "site": "lib/creator_signals.js:566",
+      "unit": "lib/",
+      "detail": "throw uErr;"
+    },
+    {
+      "id": "error:lib/creator_signals.js#registerCreatorSignals:throw uErr;~3",
+      "family": "error-path",
+      "name": "registerCreatorSignals",
+      "site": "lib/creator_signals.js:598",
+      "unit": "lib/",
+      "detail": "throw uErr;"
+    },
+    {
+      "id": "error:lib/crypto_oracle.js#fetchCryptoPrices:throw new Error(`HTTP ${res.status}`);",
+      "family": "error-path",
+      "name": "fetchCryptoPrices",
+      "site": "lib/crypto_oracle.js:19",
+      "unit": "lib/",
+      "detail": "throw new Error(`HTTP ${res.status}`);"
+    },
+    {
+      "id": "error:lib/gateway_deposit.js#getDepositQuote:throw new Error('Amount must be greater than 0');",
+      "family": "error-path",
+      "name": "getDepositQuote",
+      "site": "lib/gateway_deposit.js:66",
+      "unit": "lib/",
+      "detail": "throw new Error('Amount must be greater than 0');"
+    },
+    {
+      "id": "error:lib/gateway_deposit.js#getDepositQuote:throw new Error('Destination address is required');",
+      "family": "error-path",
+      "name": "getDepositQuote",
+      "site": "lib/gateway_deposit.js:67",
+      "unit": "lib/",
+      "detail": "throw new Error('Destination address is required');"
+    },
+    {
+      "id": "error:lib/gateway_deposit.js#getDepositQuote:throw new Error(`Unsupported source chain: ${fromChainId}`);",
+      "family": "error-path",
+      "name": "getDepositQuote",
+      "site": "lib/gateway_deposit.js:72",
+      "unit": "lib/",
+      "detail": "throw new Error(`Unsupported source chain: ${fromChainId}`);"
+    },
+    {
+      "id": "error:lib/invest.js#creditInvestment:throw error;",
+      "family": "error-path",
+      "name": "creditInvestment",
+      "site": "lib/invest.js:209",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/invest.js#loadInvestments:throw error;",
+      "family": "error-path",
+      "name": "loadInvestments",
+      "site": "lib/invest.js:139",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/neon_supabase_adapter.js#NeonQueryBuilder._execute:throw insertErr;",
+      "family": "error-path",
+      "name": "NeonQueryBuilder._execute",
+      "site": "lib/neon_supabase_adapter.js:286",
+      "unit": "lib/",
+      "detail": "throw insertErr;"
+    },
+    {
+      "id": "error:lib/news_creator.js#synthesizeMarketFromNews:throw new Error('Valid news title is required');",
+      "family": "error-path",
+      "name": "synthesizeMarketFromNews",
+      "site": "lib/news_creator.js:30",
+      "unit": "lib/",
+      "detail": "throw new Error('Valid news title is required');"
+    },
+    {
+      "id": "error:lib/observability.js#get:throw new Error('initObservability() must be called before u",
+      "family": "error-path",
+      "name": "get",
+      "site": "lib/observability.js:81",
+      "unit": "lib/",
+      "detail": "throw new Error('initObservability() must be called before using logger');"
+    },
+    {
+      "id": "error:lib/polymarket_client.js#fetchGamma:throw lastError || new Error(`Gamma API exhausted retries fo",
+      "family": "error-path",
+      "name": "fetchGamma",
+      "site": "lib/polymarket_client.js:163",
+      "unit": "lib/",
+      "detail": "throw lastError || new Error(`Gamma API exhausted retries for ${path}`);"
+    },
+    {
+      "id": "error:lib/polymarket_client.js#fetchGamma:throw new Error(`Gamma API ${res.status} on ${path}`);",
+      "family": "error-path",
+      "name": "fetchGamma",
+      "site": "lib/polymarket_client.js:134",
+      "unit": "lib/",
+      "detail": "throw new Error(`Gamma API ${res.status} on ${path}`);"
+    },
+    {
+      "id": "error:lib/puls_gateway.js#fetchWithTimeout:throw e;",
+      "family": "error-path",
+      "name": "fetchWithTimeout",
+      "site": "lib/puls_gateway.js:331",
+      "unit": "lib/",
+      "detail": "throw e;"
+    },
+    {
+      "id": "error:lib/referrals.js#ensureCode:throw error;",
+      "family": "error-path",
+      "name": "ensureCode",
+      "site": "lib/referrals.js:120",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/referrals.js#ensureCode:throw new Error('Could not allocate a referral code');",
+      "family": "error-path",
+      "name": "ensureCode",
+      "site": "lib/referrals.js:122",
+      "unit": "lib/",
+      "detail": "throw new Error('Could not allocate a referral code');"
+    },
+    {
+      "id": "error:lib/referrals.js#registerReferrals:throw error;",
+      "family": "error-path",
+      "name": "registerReferrals",
+      "site": "lib/referrals.js:228",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/referrals.js#registerReferrals:throw insErr;",
+      "family": "error-path",
+      "name": "registerReferrals",
+      "site": "lib/referrals.js:202",
+      "unit": "lib/",
+      "detail": "throw insErr;"
+    },
+    {
+      "id": "error:lib/streaming.js#openStream:throw error;",
+      "family": "error-path",
+      "name": "openStream",
+      "site": "lib/streaming.js:150",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/streaming.js#openStream:throw new Error(\"Payer and recipient are the same wallet\");",
+      "family": "error-path",
+      "name": "openStream",
+      "site": "lib/streaming.js:127",
+      "unit": "lib/",
+      "detail": "throw new Error(\"Payer and recipient are the same wallet\");"
+    },
+    {
+      "id": "error:lib/streaming.js#openStream:throw new Error('Recipient payout address unavailable');",
+      "family": "error-path",
+      "name": "openStream",
+      "site": "lib/streaming.js:123",
+      "unit": "lib/",
+      "detail": "throw new Error('Recipient payout address unavailable');"
+    },
+    {
+      "id": "error:lib/streaming.js#openStream:throw new Error('Streams are disabled');",
+      "family": "error-path",
+      "name": "openStream",
+      "site": "lib/streaming.js:114",
+      "unit": "lib/",
+      "detail": "throw new Error('Streams are disabled');"
+    },
+    {
+      "id": "error:lib/streaming.js#openStream:throw new Error('payerUserId required');",
+      "family": "error-path",
+      "name": "openStream",
+      "site": "lib/streaming.js:115",
+      "unit": "lib/",
+      "detail": "throw new Error('payerUserId required');"
+    },
+    {
+      "id": "error:lib/streaming.js#openStream:throw new Error(`capUsdc must be in (0, ${MAX_CAP_USDC}]`);",
+      "family": "error-path",
+      "name": "openStream",
+      "site": "lib/streaming.js:119",
+      "unit": "lib/",
+      "detail": "throw new Error(`capUsdc must be in (0, ${MAX_CAP_USDC}]`);"
+    },
+    {
+      "id": "error:lib/streaming.js#openStream:throw new Error(`ratePerSecUsdc must be in (0, ${MAX_RATE_PE",
+      "family": "error-path",
+      "name": "openStream",
+      "site": "lib/streaming.js:118",
+      "unit": "lib/",
+      "detail": "throw new Error(`ratePerSecUsdc must be in (0, ${MAX_RATE_PER_SEC_USDC}]`);"
+    },
+    {
+      "id": "error:lib/streaming.js#registerStreaming:throw error;",
+      "family": "error-path",
+      "name": "registerStreaming",
+      "site": "lib/streaming.js:422",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/streaming.js#registerStreaming:throw error;~2",
+      "family": "error-path",
+      "name": "registerStreaming",
+      "site": "lib/streaming.js:454",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/streaming.js#registerStreaming:throw error;~3",
+      "family": "error-path",
+      "name": "registerStreaming",
+      "site": "lib/streaming.js:493",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/streaming.js#stopStream:throw new Error('Stream not found');",
+      "family": "error-path",
+      "name": "stopStream",
+      "site": "lib/streaming.js:195",
+      "unit": "lib/",
+      "detail": "throw new Error('Stream not found');"
+    },
+    {
+      "id": "error:lib/streaming.js#tickStream:throw error;",
+      "family": "error-path",
+      "name": "tickStream",
+      "site": "lib/streaming.js:162",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/streaming.js#tickStream:throw new Error('Not your stream');",
+      "family": "error-path",
+      "name": "tickStream",
+      "site": "lib/streaming.js:164",
+      "unit": "lib/",
+      "detail": "throw new Error('Not your stream');"
+    },
+    {
+      "id": "error:lib/streaming.js#tickStream:throw new Error('Stream not found');",
+      "family": "error-path",
+      "name": "tickStream",
+      "site": "lib/streaming.js:163",
+      "unit": "lib/",
+      "detail": "throw new Error('Stream not found');"
+    },
+    {
+      "id": "error:lib/support.js#registerSupport:throw error;",
+      "family": "error-path",
+      "name": "registerSupport",
+      "site": "lib/support.js:144",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/support.js#registerSupport:throw error;~2",
+      "family": "error-path",
+      "name": "registerSupport",
+      "site": "lib/support.js:336",
+      "unit": "lib/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:lib/support.js#registerSupport:throw mErr;",
+      "family": "error-path",
+      "name": "registerSupport",
+      "site": "lib/support.js:114",
+      "unit": "lib/",
+      "detail": "throw mErr;"
+    },
+    {
+      "id": "error:lib/support.js#registerSupport:throw mErr;~2",
+      "family": "error-path",
+      "name": "registerSupport",
+      "site": "lib/support.js:209",
+      "unit": "lib/",
+      "detail": "throw mErr;"
+    },
+    {
+      "id": "error:lib/support.js#registerSupport:throw mErr;~3",
+      "family": "error-path",
+      "name": "registerSupport",
+      "site": "lib/support.js:274",
+      "unit": "lib/",
+      "detail": "throw mErr;"
+    },
+    {
+      "id": "error:lib/support.js#registerSupport:throw tErr;",
+      "family": "error-path",
+      "name": "registerSupport",
+      "site": "lib/support.js:107",
+      "unit": "lib/",
+      "detail": "throw tErr;"
+    },
+    {
+      "id": "error:lib/swap.js#buildParams:throw new Error('No wallet for user');",
+      "family": "error-path",
+      "name": "buildParams",
+      "site": "lib/swap.js:64",
+      "unit": "lib/",
+      "detail": "throw new Error('No wallet for user');"
+    },
+    {
+      "id": "error:lib/x402_signals.js#loadSignal:throw new Error(error.message);",
+      "family": "error-path",
+      "name": "loadSignal",
+      "site": "lib/x402_signals.js:124",
+      "unit": "lib/",
+      "detail": "throw new Error(error.message);"
+    },
+    {
+      "id": "error:lib/x402_signals.js#registerX402Signals:throw new Error(error.message);",
+      "family": "error-path",
+      "name": "registerX402Signals",
+      "site": "lib/x402_signals.js:174",
+      "unit": "lib/",
+      "detail": "throw new Error(error.message);"
+    },
+    {
+      "id": "error:scripts/agent-loop.mjs#(module):process.exit(1)",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "scripts/agent-loop.mjs:41",
+      "unit": "scripts/",
+      "detail": "process.exit(1)"
+    },
+    {
+      "id": "error:scripts/agent-loop.mjs#(module):process.exit(1)~2",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "scripts/agent-loop.mjs:163",
+      "unit": "scripts/",
+      "detail": "process.exit(1)"
+    },
+    {
+      "id": "error:scripts/agent-loop.mjs#llmDecide:throw new Error(`LLM HTTP ${r.status}`);",
+      "family": "error-path",
+      "name": "llmDecide",
+      "site": "scripts/agent-loop.mjs:82",
+      "unit": "scripts/",
+      "detail": "throw new Error(`LLM HTTP ${r.status}`);"
+    },
+    {
+      "id": "error:scripts/agent-loop.mjs#parseJson:throw new Error('no JSON in LLM output');",
+      "family": "error-path",
+      "name": "parseJson",
+      "site": "scripts/agent-loop.mjs:56",
+      "unit": "scripts/",
+      "detail": "throw new Error('no JSON in LLM output');"
+    },
+    {
+      "id": "error:scripts/backfill-opensearch.js#(module):process.exit(1)",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "scripts/backfill-opensearch.js:13",
+      "unit": "scripts/",
+      "detail": "process.exit(1)"
+    },
+    {
+      "id": "error:scripts/backfill-opensearch.js#(module):process.exit(1)~2",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "scripts/backfill-opensearch.js:24",
+      "unit": "scripts/",
+      "detail": "process.exit(1)"
+    },
+    {
+      "id": "error:scripts/backfill-opensearch.js#(module):process.exit(1)~3",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "scripts/backfill-opensearch.js:98",
+      "unit": "scripts/",
+      "detail": "process.exit(1)"
+    },
+    {
+      "id": "error:scripts/backfill_invest_funding.mjs#(module):throw error;",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "scripts/backfill_invest_funding.mjs:87",
+      "unit": "scripts/",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:scripts/backfill_invest_funding.mjs#agentAddresses:throw new Error(`roster ${res.status}`);",
+      "family": "error-path",
+      "name": "agentAddresses",
+      "site": "scripts/backfill_invest_funding.mjs:40",
+      "unit": "scripts/",
+      "detail": "throw new Error(`roster ${res.status}`);"
+    },
+    {
+      "id": "error:scripts/backfill_signal_sources.mjs#main:process.exit(1)",
+      "family": "error-path",
+      "name": "main",
+      "site": "scripts/backfill_signal_sources.mjs:27",
+      "unit": "scripts/",
+      "detail": "process.exit(1)"
+    },
+    {
+      "id": "error:scripts/cleanup_stale_markets.mjs#(module):process.exit(1)",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "scripts/cleanup_stale_markets.mjs:124",
+      "unit": "scripts/",
+      "detail": "process.exit(1)"
+    },
+    {
+      "id": "error:scripts/cleanup_stale_markets.mjs#main:process.exit(1)",
+      "family": "error-path",
+      "name": "main",
+      "site": "scripts/cleanup_stale_markets.mjs:71",
+      "unit": "scripts/",
+      "detail": "process.exit(1)"
+    },
+    {
+      "id": "error:scripts/fund_agents.mjs#(module):process.exit(1)",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "scripts/fund_agents.mjs:23",
+      "unit": "scripts/",
+      "detail": "process.exit(1)"
+    },
+    {
+      "id": "error:scripts/fund_agents.mjs#(module):process.exit(1)~2",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "scripts/fund_agents.mjs:78",
+      "unit": "scripts/",
+      "detail": "process.exit(1)"
+    },
+    {
+      "id": "error:scripts/fund_agents.mjs#(module):throw new Error(`tx failed for ${a.key}: ${hash}`);",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "scripts/fund_agents.mjs:86",
+      "unit": "scripts/",
+      "detail": "throw new Error(`tx failed for ${a.key}: ${hash}`);"
+    },
+    {
+      "id": "error:scripts/fund_agents.mjs#roster:throw new Error(`roster ${res.status}`);",
+      "family": "error-path",
+      "name": "roster",
+      "site": "scripts/fund_agents.mjs:46",
+      "unit": "scripts/",
+      "detail": "throw new Error(`roster ${res.status}`);"
+    },
+    {
+      "id": "error:scripts/provision_agent_wallet.mjs#fail:process.exit(1)",
+      "family": "error-path",
+      "name": "fail",
+      "site": "scripts/provision_agent_wallet.mjs:48",
+      "unit": "scripts/",
+      "detail": "process.exit(1)"
+    },
+    {
+      "id": "error:scripts/topup_agents.mjs#(module):process.exit(1)",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "scripts/topup_agents.mjs:224",
+      "unit": "scripts/",
+      "detail": "process.exit(1)"
+    },
+    {
+      "id": "error:scripts/x402-buyer.mjs#(module):process.exit(1)",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "scripts/x402-buyer.mjs:34",
+      "unit": "scripts/",
+      "detail": "process.exit(1)"
+    },
+    {
+      "id": "error:scripts/x402-buyer.mjs#(module):process.exit(1)~2",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "scripts/x402-buyer.mjs:88",
+      "unit": "scripts/",
+      "detail": "process.exit(1)"
+    },
+    {
+      "id": "error:server.js#(module):process.exit(1)",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "server.js:105",
+      "unit": "server.js",
+      "detail": "process.exit(1)"
+    },
+    {
+      "id": "error:server.js#(module):throw error;",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "server.js:2627",
+      "unit": "server.js",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:server.js#(module):throw error;~10",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "server.js:7815",
+      "unit": "server.js",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:server.js#(module):throw error;~11",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "server.js:7955",
+      "unit": "server.js",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:server.js#(module):throw error;~12",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "server.js:7985",
+      "unit": "server.js",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:server.js#(module):throw error;~13",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "server.js:8008",
+      "unit": "server.js",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:server.js#(module):throw error;~14",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "server.js:8294",
+      "unit": "server.js",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:server.js#(module):throw error;~15",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "server.js:8331",
+      "unit": "server.js",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:server.js#(module):throw error;~2",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "server.js:3047",
+      "unit": "server.js",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:server.js#(module):throw error;~3",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "server.js:4243",
+      "unit": "server.js",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:server.js#(module):throw error;~4",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "server.js:6374",
+      "unit": "server.js",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:server.js#(module):throw error;~5",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "server.js:7697",
+      "unit": "server.js",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:server.js#(module):throw error;~6",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "server.js:7719",
+      "unit": "server.js",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:server.js#(module):throw error;~7",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "server.js:7741",
+      "unit": "server.js",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:server.js#(module):throw error;~8",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "server.js:7762",
+      "unit": "server.js",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:server.js#(module):throw error;~9",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "server.js:7793",
+      "unit": "server.js",
+      "detail": "throw error;"
+    },
+    {
+      "id": "error:server.js#(module):throw mErr;",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "server.js:8315",
+      "unit": "server.js",
+      "detail": "throw mErr;"
+    },
+    {
+      "id": "error:server.js#(module):throw mErr;~2",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "server.js:8356",
+      "unit": "server.js",
+      "detail": "throw mErr;"
+    },
+    {
+      "id": "error:server.js#(module):throw new Error('Circle client not initialized');",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "server.js:4928",
+      "unit": "server.js",
+      "detail": "throw new Error('Circle client not initialized');"
+    },
+    {
+      "id": "error:server.js#(module):throw new Error('USDC approval transaction failed');",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "server.js:3123",
+      "unit": "server.js",
+      "detail": "throw new Error('USDC approval transaction failed');"
+    },
+    {
+      "id": "error:server.js#(module):throw new Error(error.message);",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "server.js:4922",
+      "unit": "server.js",
+      "detail": "throw new Error(error.message);"
+    },
+    {
+      "id": "error:server.js#(module):throw tErr;",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "server.js:8310",
+      "unit": "server.js",
+      "detail": "throw tErr;"
+    },
+    {
+      "id": "error:server.js#__computeUser:throw new Error('no wallet address for user');",
+      "family": "error-path",
+      "name": "__computeUser",
+      "site": "server.js:5916",
+      "unit": "server.js",
+      "detail": "throw new Error('no wallet address for user');"
+    },
+    {
+      "id": "error:server.js#_executeMarketDeployment:throw new Error('Admin wallet credentials not configured');",
+      "family": "error-path",
+      "name": "_executeMarketDeployment",
+      "site": "server.js:1565",
+      "unit": "server.js",
+      "detail": "throw new Error('Admin wallet credentials not configured');"
+    },
+    {
+      "id": "error:server.js#_executeMarketDeployment:throw new Error('FACTORY_ADDRESS not set in backend');",
+      "family": "error-path",
+      "name": "_executeMarketDeployment",
+      "site": "server.js:1564",
+      "unit": "server.js",
+      "detail": "throw new Error('FACTORY_ADDRESS not set in backend');"
+    },
+    {
+      "id": "error:server.js#_executeMarketDeployment:throw new Error('Failed to retrieve deployed market address ",
+      "family": "error-path",
+      "name": "_executeMarketDeployment",
+      "site": "server.js:1634",
+      "unit": "server.js",
+      "detail": "throw new Error('Failed to retrieve deployed market address from factory');"
+    },
+    {
+      "id": "error:server.js#_executeMarketDeployment:throw new Error(`Deployer has insufficient USDC (${deployerB",
+      "family": "error-path",
+      "name": "_executeMarketDeployment",
+      "site": "server.js:1612",
+      "unit": "server.js",
+      "detail": "throw new Error(`Deployer has insufficient USDC (${deployerBalance} < ${initialCost}) to deploy market ${slug}`);"
+    },
+    {
+      "id": "error:server.js#apiKeyOrAuth:throw new Error('readonly');",
+      "family": "error-path",
+      "name": "apiKeyOrAuth",
+      "site": "server.js:633",
+      "unit": "server.js",
+      "detail": "throw new Error('readonly');"
+    },
+    {
+      "id": "error:server.js#ensureSageAgent:throw cErr;",
+      "family": "error-path",
+      "name": "ensureSageAgent",
+      "site": "server.js:9467",
+      "unit": "server.js",
+      "detail": "throw cErr;"
+    },
+    {
+      "id": "error:server.js#executeAgentTrade:throw new Error(`CIRCLE_AGENT_WALLET_ADDRESS_${awKey.toUpper",
+      "family": "error-path",
+      "name": "executeAgentTrade",
+      "site": "server.js:9094",
+      "unit": "server.js",
+      "detail": "throw new Error(`CIRCLE_AGENT_WALLET_ADDRESS_${awKey.toUpperCase()} is not set`);"
+    },
+    {
+      "id": "error:server.js#explorerFetch:throw new Error(`explorer ${r.status}`);",
+      "family": "error-path",
+      "name": "explorerFetch",
+      "site": "server.js:10000",
+      "unit": "server.js",
+      "detail": "throw new Error(`explorer ${r.status}`);"
+    },
+    {
+      "id": "error:server.js#generateMarketInsight:throw new Error('unknown market');",
+      "family": "error-path",
+      "name": "generateMarketInsight",
+      "site": "server.js:3891",
+      "unit": "server.js",
+      "detail": "throw new Error('unknown market');"
+    },
+    {
+      "id": "error:server.js#getMarketInfoCached:throw err;",
+      "family": "error-path",
+      "name": "getMarketInfoCached",
+      "site": "server.js:1051",
+      "unit": "server.js",
+      "detail": "throw err;"
+    },
+    {
+      "id": "error:server.js#getOrDeployMarket:throw new Error('slug is required');",
+      "family": "error-path",
+      "name": "getOrDeployMarket",
+      "site": "server.js:1676",
+      "unit": "server.js",
+      "detail": "throw new Error('slug is required');"
+    },
+    {
+      "id": "error:server.js#getOrDeployMarket:throw new Error(`Market ${slug} deadline ${deadlineSeconds} ",
+      "family": "error-path",
+      "name": "getOrDeployMarket",
+      "site": "server.js:1686",
+      "unit": "server.js",
+      "detail": "throw new Error(`Market ${slug} deadline ${deadlineSeconds} is in the past (or <5min away) skipping deployment`);"
+    },
+    {
+      "id": "error:server.js#gracefulShutdown:process.exit(1)",
+      "family": "error-path",
+      "name": "gracefulShutdown",
+      "site": "server.js:121",
+      "unit": "server.js",
+      "detail": "process.exit(1)"
+    },
+    {
+      "id": "error:server.js#llmComplete:throw new Error('Agent LLM key not configured');",
+      "family": "error-path",
+      "name": "llmComplete",
+      "site": "server.js:6761",
+      "unit": "server.js",
+      "detail": "throw new Error('Agent LLM key not configured');"
+    },
+    {
+      "id": "error:server.js#llmComplete:throw new Error('empty completion');",
+      "family": "error-path",
+      "name": "llmComplete",
+      "site": "server.js:6784",
+      "unit": "server.js",
+      "detail": "throw new Error('empty completion');"
+    },
+    {
+      "id": "error:server.js#llmComplete:throw new Error(`All LLM providers failed ${errors.join(' | ",
+      "family": "error-path",
+      "name": "llmComplete",
+      "site": "server.js:6816",
+      "unit": "server.js",
+      "detail": "throw new Error(`All LLM providers failed ${errors.join(' | ')}`);"
+    },
+    {
+      "id": "error:server.js#llmCompleteAntigravity:throw new Error(`LLM ${r.status}: ${(await r.text()).slice(0",
+      "family": "error-path",
+      "name": "llmCompleteAntigravity",
+      "site": "server.js:6698",
+      "unit": "server.js",
+      "detail": "throw new Error(`LLM ${r.status}: ${(await r.text()).slice(0, 200)}`);"
+    },
+    {
+      "id": "error:server.js#llmCompleteCohere:throw new Error(`LLM ${r.status}: ${(await r.text()).slice(0",
+      "family": "error-path",
+      "name": "llmCompleteCohere",
+      "site": "server.js:6630",
+      "unit": "server.js",
+      "detail": "throw new Error(`LLM ${r.status}: ${(await r.text()).slice(0, 200)}`);"
+    },
+    {
+      "id": "error:server.js#llmCompleteGemini:throw new Error(`LLM ${r.status}: ${(await r.text()).slice(0",
+      "family": "error-path",
+      "name": "llmCompleteGemini",
+      "site": "server.js:6672",
+      "unit": "server.js",
+      "detail": "throw new Error(`LLM ${r.status}: ${(await r.text()).slice(0, 200)}`);"
+    },
+    {
+      "id": "error:server.js#llmCompleteOllama:throw new Error(`LLM ${r.status}: ${(await r.text()).slice(0",
+      "family": "error-path",
+      "name": "llmCompleteOllama",
+      "site": "server.js:6647",
+      "unit": "server.js",
+      "detail": "throw new Error(`LLM ${r.status}: ${(await r.text()).slice(0, 200)}`);"
+    },
+    {
+      "id": "error:server.js#llmCompleteOpenAI:throw new Error(`LLM ${r.status}: ${(await r.text()).slice(0",
+      "family": "error-path",
+      "name": "llmCompleteOpenAI",
+      "site": "server.js:6717",
+      "unit": "server.js",
+      "detail": "throw new Error(`LLM ${r.status}: ${(await r.text()).slice(0, 200)}`);"
+    },
+    {
+      "id": "error:server.js#parseLlmJson:throw new Error('no JSON object in LLM output');",
+      "family": "error-path",
+      "name": "parseLlmJson",
+      "site": "server.js:3866",
+      "unit": "server.js",
+      "detail": "throw new Error('no JSON object in LLM output');"
+    },
+    {
+      "id": "error:server.js#resolveDueMarket:throw resolveErr;",
+      "family": "error-path",
+      "name": "resolveDueMarket",
+      "site": "server.js:5580",
+      "unit": "server.js",
+      "detail": "throw resolveErr;"
+    },
+    {
+      "id": "error:server.js#supabaseRetry:throw e;",
+      "family": "error-path",
+      "name": "supabaseRetry",
+      "site": "server.js:933",
+      "unit": "server.js",
+      "detail": "throw e;"
+    }
+  ],
+  "unresolved": [
+    {
+      "family": "export",
+      "site": "lib/crypto_oracle.js:3",
+      "reason": "import \"node-fetch\" is not followed: it is neither a relative path, a resolved alias nor a declared package"
+    },
+    {
+      "family": "export",
+      "site": "scripts/test_research_apis.js:2",
+      "reason": "import \"./lib/agent_research.js\" is not followed: no file of the repository backs it (a generated file?)"
+    },
+    {
+      "family": "export",
+      "site": "scripts/test_research_apis.js:3",
+      "reason": "import \"./lib/crypto_oracle.js\" is not followed: no file of the repository backs it (a generated file?)"
+    },
+    {
+      "family": "command",
+      "site": "eslint.config.js:5",
+      "reason": "import \"@eslint/js\" is not followed: it is neither a relative path, a resolved alias nor a declared package"
+    },
+    {
+      "family": "command",
+      "site": "lib/agent_memory.js:25",
+      "reason": "package mem0ai is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "command",
+      "site": "lib/agent_research.js:24",
+      "reason": "package @composio/core is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 4 files)"
+    },
+    {
+      "family": "command",
+      "site": "lib/agent_swarm.js:37",
+      "reason": "package viem is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 10 files)"
+    },
+    {
+      "family": "command",
+      "site": "lib/crypto_oracle.js:3",
+      "reason": "import \"node-fetch\" is not followed: it is neither a relative path, a resolved alias nor a declared package"
+    },
+    {
+      "family": "command",
+      "site": "lib/neon_supabase_adapter.js:1",
+      "reason": "package pg is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 2 files)"
+    },
+    {
+      "family": "command",
+      "site": "lib/observability.js:17",
+      "reason": "package @sentry/node is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "command",
+      "site": "lib/opensearch.js:1",
+      "reason": "package @opensearch-project/opensearch is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "command",
+      "site": "lib/swap.js:33",
+      "reason": "package @circle-fin/app-kit is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "command",
+      "site": "lib/swap.js:34",
+      "reason": "package @circle-fin/adapter-circle-wallets is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "command",
+      "site": "lib/x402.js:18",
+      "reason": "package @circle-fin/x402-batching is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 3 files)"
+    },
+    {
+      "family": "command",
+      "site": "lib/x402.js:19",
+      "reason": "package @supabase/supabase-js is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 6 files)"
+    },
+    {
+      "family": "command",
+      "site": "scripts/agent-loop.mjs:30",
+      "reason": "package dotenv is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 16 files)"
+    },
+    {
+      "family": "command",
+      "site": "scripts/backfill_signal_sources.mjs:13",
+      "reason": "process.argv is read directly"
+    },
+    {
+      "family": "command",
+      "site": "scripts/cleanup_stale_markets.mjs:21",
+      "reason": "process.argv is read directly"
+    },
+    {
+      "family": "command",
+      "site": "scripts/fund_agents.mjs:22",
+      "reason": "process.argv is read directly"
+    },
+    {
+      "family": "command",
+      "site": "scripts/fund_agents.mjs:24",
+      "reason": "process.argv is read directly"
+    },
+    {
+      "family": "command",
+      "site": "scripts/fund_agents.mjs:25",
+      "reason": "process.argv is read directly"
+    },
+    {
+      "family": "command",
+      "site": "scripts/fund_agents.mjs:30",
+      "reason": "process.argv is read directly"
+    },
+    {
+      "family": "command",
+      "site": "scripts/provision_agent_wallet.mjs:23",
+      "reason": "process.argv is read directly"
+    },
+    {
+      "family": "command",
+      "site": "scripts/register-entity-secret.mjs:2",
+      "reason": "package @circle-fin/developer-controlled-wallets is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 3 files)"
+    },
+    {
+      "family": "command",
+      "site": "scripts/test_composio.mjs:1",
+      "reason": "package composio-core is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "command",
+      "site": "scripts/test_research_apis.js:2",
+      "reason": "import \"./lib/agent_research.js\" is not followed: no file of the repository backs it (a generated file?)"
+    },
+    {
+      "family": "command",
+      "site": "scripts/test_research_apis.js:3",
+      "reason": "import \"./lib/crypto_oracle.js\" is not followed: no file of the repository backs it (a generated file?)"
+    },
+    {
+      "family": "command",
+      "site": "scripts/topup_agents.mjs:58",
+      "reason": "process.argv is read directly"
+    },
+    {
+      "family": "command",
+      "site": "server.js:13",
+      "reason": "package cors is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "command",
+      "site": "server.js:14",
+      "reason": "package compression is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "command",
+      "site": "server.js:15",
+      "reason": "package express-rate-limit is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "flag",
+      "site": "eslint.config.js:5",
+      "reason": "import \"@eslint/js\" is not followed: it is neither a relative path, a resolved alias nor a declared package"
+    },
+    {
+      "family": "flag",
+      "site": "lib/agent_memory.js:25",
+      "reason": "package mem0ai is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "flag",
+      "site": "lib/agent_research.js:24",
+      "reason": "package @composio/core is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 4 files)"
+    },
+    {
+      "family": "flag",
+      "site": "lib/agent_swarm.js:37",
+      "reason": "package viem is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 10 files)"
+    },
+    {
+      "family": "flag",
+      "site": "lib/crypto_oracle.js:3",
+      "reason": "import \"node-fetch\" is not followed: it is neither a relative path, a resolved alias nor a declared package"
+    },
+    {
+      "family": "flag",
+      "site": "lib/neon_supabase_adapter.js:1",
+      "reason": "package pg is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 2 files)"
+    },
+    {
+      "family": "flag",
+      "site": "lib/observability.js:17",
+      "reason": "package @sentry/node is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "flag",
+      "site": "lib/opensearch.js:1",
+      "reason": "package @opensearch-project/opensearch is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "flag",
+      "site": "lib/swap.js:33",
+      "reason": "package @circle-fin/app-kit is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "flag",
+      "site": "lib/swap.js:34",
+      "reason": "package @circle-fin/adapter-circle-wallets is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "flag",
+      "site": "lib/x402.js:18",
+      "reason": "package @circle-fin/x402-batching is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 3 files)"
+    },
+    {
+      "family": "flag",
+      "site": "lib/x402.js:19",
+      "reason": "package @supabase/supabase-js is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 6 files)"
+    },
+    {
+      "family": "flag",
+      "site": "scripts/agent-loop.mjs:30",
+      "reason": "package dotenv is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 16 files)"
+    },
+    {
+      "family": "flag",
+      "site": "scripts/backfill_signal_sources.mjs:13",
+      "reason": "process.argv is read directly"
+    },
+    {
+      "family": "flag",
+      "site": "scripts/cleanup_stale_markets.mjs:21",
+      "reason": "process.argv is read directly"
+    },
+    {
+      "family": "flag",
+      "site": "scripts/fund_agents.mjs:22",
+      "reason": "process.argv is read directly"
+    },
+    {
+      "family": "flag",
+      "site": "scripts/fund_agents.mjs:24",
+      "reason": "process.argv is read directly"
+    },
+    {
+      "family": "flag",
+      "site": "scripts/fund_agents.mjs:25",
+      "reason": "process.argv is read directly"
+    },
+    {
+      "family": "flag",
+      "site": "scripts/fund_agents.mjs:30",
+      "reason": "process.argv is read directly"
+    },
+    {
+      "family": "flag",
+      "site": "scripts/provision_agent_wallet.mjs:23",
+      "reason": "process.argv is read directly"
+    },
+    {
+      "family": "flag",
+      "site": "scripts/register-entity-secret.mjs:2",
+      "reason": "package @circle-fin/developer-controlled-wallets is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 3 files)"
+    },
+    {
+      "family": "flag",
+      "site": "scripts/test_composio.mjs:1",
+      "reason": "package composio-core is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "flag",
+      "site": "scripts/test_research_apis.js:2",
+      "reason": "import \"./lib/agent_research.js\" is not followed: no file of the repository backs it (a generated file?)"
+    },
+    {
+      "family": "flag",
+      "site": "scripts/test_research_apis.js:3",
+      "reason": "import \"./lib/crypto_oracle.js\" is not followed: no file of the repository backs it (a generated file?)"
+    },
+    {
+      "family": "flag",
+      "site": "scripts/topup_agents.mjs:58",
+      "reason": "process.argv is read directly"
+    },
+    {
+      "family": "flag",
+      "site": "server.js:13",
+      "reason": "package cors is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "flag",
+      "site": "server.js:14",
+      "reason": "package compression is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "flag",
+      "site": "server.js:15",
+      "reason": "package express-rate-limit is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "route",
+      "site": "eslint.config.js:5",
+      "reason": "import \"@eslint/js\" is not followed: it is neither a relative path, a resolved alias nor a declared package"
+    },
+    {
+      "family": "route",
+      "site": "lib/agent_bond.js:78",
+      "reason": "2 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/agent_duel.js:100",
+      "reason": "1 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/agent_memory.js:25",
+      "reason": "package mem0ai is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "route",
+      "site": "lib/agent_oracle.js:82",
+      "reason": "3 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/agent_pnl.js:495",
+      "reason": "1 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/agent_reputation.js:453",
+      "reason": "1 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/agent_research.js:24",
+      "reason": "package @composio/core is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 4 files)"
+    },
+    {
+      "family": "route",
+      "site": "lib/agent_swarm.js:37",
+      "reason": "package viem is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 10 files)"
+    },
+    {
+      "family": "route",
+      "site": "lib/agent_swarm.js:283",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports viem and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/agent_swarm.js:311",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports viem and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/agent_swarm.js:2448",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports viem and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/agent_swarm.js:2545",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports viem and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/agent_swarm.js:2614",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports viem and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/agent_swarm.js:2615",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports viem and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/agent_swarm.js:2618",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports viem and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/alpha.js:252",
+      "reason": "3 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/api_keys.js:65",
+      "reason": "3 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/bazaar.js:195",
+      "reason": "3 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/blog.js:166",
+      "reason": "5 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/comments.js:125",
+      "reason": "5 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/copytrade.js:249",
+      "reason": "6 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/creator_signals.js:312",
+      "reason": "8 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/crypto_oracle.js:3",
+      "reason": "import \"node-fetch\" is not followed: it is neither a relative path, a resolved alias nor a declared package"
+    },
+    {
+      "family": "route",
+      "site": "lib/gateway_deposit.js:97",
+      "reason": "2 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/invest.js:228",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports viem and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/invest.js:305",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports viem and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/invest.js:359",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports viem and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/invest.js:421",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports viem and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/invest.js:548",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports viem and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/lepton.js:21",
+      "reason": "3 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/neon_supabase_adapter.js:1",
+      "reason": "package pg is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 2 files)"
+    },
+    {
+      "family": "route",
+      "site": "lib/neon_supabase_adapter.js:203",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports pg and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/neon_supabase_adapter.js:211",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports pg and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/neon_supabase_adapter.js:215",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports pg and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/neon_supabase_adapter.js:278",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports pg and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/neon_supabase_adapter.js:333",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports pg and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/neon_supabase_adapter.js:361",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports pg and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/neon_supabase_adapter.js:369",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports pg and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/neon_supabase_adapter.js:434",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports pg and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/news_creator.js:78",
+      "reason": "2 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/observability.js:17",
+      "reason": "package @sentry/node is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "route",
+      "site": "lib/opensearch.js:1",
+      "reason": "package @opensearch-project/opensearch is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "route",
+      "site": "lib/points.js:161",
+      "reason": "4 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/referrals.js:126",
+      "reason": "4 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/socketio.js:125",
+      "reason": "routes are declared by socket.io, which has no detector"
+    },
+    {
+      "family": "route",
+      "site": "lib/socketws.js:43",
+      "reason": "routes are declared by ws, which has no detector"
+    },
+    {
+      "family": "route",
+      "site": "lib/streaming.js:348",
+      "reason": "11 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/support.js:83",
+      "reason": "6 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/swap.js:33",
+      "reason": "package @circle-fin/app-kit is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "route",
+      "site": "lib/swap.js:34",
+      "reason": "package @circle-fin/adapter-circle-wallets is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "route",
+      "site": "lib/swap.js:46",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports @circle-fin/app-kit and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/swap.js:78",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports @circle-fin/app-kit and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/swap.js:94",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports @circle-fin/app-kit and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/tips.js:76",
+      "reason": "2 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/x402.js:18",
+      "reason": "package @circle-fin/x402-batching is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 3 files)"
+    },
+    {
+      "family": "route",
+      "site": "lib/x402.js:19",
+      "reason": "package @supabase/supabase-js is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 6 files)"
+    },
+    {
+      "family": "route",
+      "site": "lib/x402_markets.js:21",
+      "reason": "1 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/x402_oracles.js:33",
+      "reason": "3 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/x402_research.js:22",
+      "reason": "1 route(s) declared on an object whose origin is not known; they may not be routes"
+    },
+    {
+      "family": "route",
+      "site": "lib/x402_signals.js:161",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports viem and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/x402_signals.js:206",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports viem and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/x402_signals.js:219",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports viem and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "lib/x402_signals.js:260",
+      "reason": "route-shaped call on an object of unknown origin, in a file that imports viem and no server framework"
+    },
+    {
+      "family": "route",
+      "site": "scripts/agent-loop.mjs:30",
+      "reason": "package dotenv is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 16 files)"
+    },
+    {
+      "family": "route",
+      "site": "scripts/register-entity-secret.mjs:2",
+      "reason": "package @circle-fin/developer-controlled-wallets is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 3 files)"
+    },
+    {
+      "family": "route",
+      "site": "scripts/test_composio.mjs:1",
+      "reason": "package composio-core is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "route",
+      "site": "scripts/test_research_apis.js:2",
+      "reason": "import \"./lib/agent_research.js\" is not followed: no file of the repository backs it (a generated file?)"
+    },
+    {
+      "family": "route",
+      "site": "scripts/test_research_apis.js:3",
+      "reason": "import \"./lib/crypto_oracle.js\" is not followed: no file of the repository backs it (a generated file?)"
+    },
+    {
+      "family": "route",
+      "site": "server.js:13",
+      "reason": "package cors is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "route",
+      "site": "server.js:14",
+      "reason": "package compression is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "route",
+      "site": "server.js:15",
+      "reason": "package express-rate-limit is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "route",
+      "site": "server.js:220",
+      "reason": "the path is matched by hand"
+    },
+    {
+      "family": "route",
+      "site": "server.js:255",
+      "reason": "the path is matched by hand"
+    },
+    {
+      "family": "route",
+      "site": "server.js:396",
+      "reason": "the path is matched by hand"
+    },
+    {
+      "family": "route",
+      "site": "server.js:599",
+      "reason": "the path is matched by hand"
+    },
+    {
+      "family": "env",
+      "site": "eslint.config.js:5",
+      "reason": "import \"@eslint/js\" is not followed: it is neither a relative path, a resolved alias nor a declared package"
+    },
+    {
+      "family": "env",
+      "site": "lib/agent_memory.js:25",
+      "reason": "package mem0ai is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "env",
+      "site": "lib/agent_pnl.js:32",
+      "reason": "the whole environment object is used (spread, iterated, copied or passed on), so the variable names cannot be listed"
+    },
+    {
+      "family": "env",
+      "site": "lib/agent_research.js:24",
+      "reason": "package @composio/core is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 4 files)"
+    },
+    {
+      "family": "env",
+      "site": "lib/agent_swarm.js:37",
+      "reason": "package viem is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 10 files)"
+    },
+    {
+      "family": "env",
+      "site": "lib/agent_swarm.js:92",
+      "reason": "environment variable name is not a string literal"
+    },
+    {
+      "family": "env",
+      "site": "lib/circle_agent_wallet.js:67",
+      "reason": "environment variable name is not a string literal"
+    },
+    {
+      "family": "env",
+      "site": "lib/crypto_oracle.js:3",
+      "reason": "import \"node-fetch\" is not followed: it is neither a relative path, a resolved alias nor a declared package"
+    },
+    {
+      "family": "env",
+      "site": "lib/neon_supabase_adapter.js:1",
+      "reason": "package pg is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 2 files)"
+    },
+    {
+      "family": "env",
+      "site": "lib/observability.js:17",
+      "reason": "package @sentry/node is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "env",
+      "site": "lib/opensearch.js:1",
+      "reason": "package @opensearch-project/opensearch is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "env",
+      "site": "lib/swap.js:33",
+      "reason": "package @circle-fin/app-kit is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "env",
+      "site": "lib/swap.js:34",
+      "reason": "package @circle-fin/adapter-circle-wallets is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "env",
+      "site": "lib/x402.js:18",
+      "reason": "package @circle-fin/x402-batching is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 3 files)"
+    },
+    {
+      "family": "env",
+      "site": "lib/x402.js:19",
+      "reason": "package @supabase/supabase-js is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 6 files)"
+    },
+    {
+      "family": "env",
+      "site": "scripts/agent-loop.mjs:30",
+      "reason": "package dotenv is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 16 files)"
+    },
+    {
+      "family": "env",
+      "site": "scripts/register-entity-secret.mjs:2",
+      "reason": "package @circle-fin/developer-controlled-wallets is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 3 files)"
+    },
+    {
+      "family": "env",
+      "site": "scripts/test_composio.mjs:1",
+      "reason": "package composio-core is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "env",
+      "site": "scripts/test_research_apis.js:2",
+      "reason": "import \"./lib/agent_research.js\" is not followed: no file of the repository backs it (a generated file?)"
+    },
+    {
+      "family": "env",
+      "site": "scripts/test_research_apis.js:3",
+      "reason": "import \"./lib/crypto_oracle.js\" is not followed: no file of the repository backs it (a generated file?)"
+    },
+    {
+      "family": "env",
+      "site": "server.js:13",
+      "reason": "package cors is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "env",
+      "site": "server.js:14",
+      "reason": "package compression is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "env",
+      "site": "server.js:15",
+      "reason": "package express-rate-limit is not one rust-anything knows: it may declare commands, flags or routes, or read the environment"
+    },
+    {
+      "family": "env",
+      "site": "server.js:6393",
+      "reason": "environment variable name is not a string literal"
+    },
+    {
+      "family": "env",
+      "site": "server.js:6394",
+      "reason": "environment variable name is not a string literal"
+    },
+    {
+      "family": "env",
+      "site": "server.js:6395",
+      "reason": "environment variable name is not a string literal"
+    },
+    {
+      "family": "env",
+      "site": "server.js:6398",
+      "reason": "environment variable name is not a string literal"
+    },
+    {
+      "family": "error-path",
+      "site": "lib/crypto_oracle.js:3",
+      "reason": "import \"node-fetch\" is not followed: it is neither a relative path, a resolved alias nor a declared package"
+    },
+    {
+      "family": "error-path",
+      "site": "scripts/test_research_apis.js:2",
+      "reason": "import \"./lib/agent_research.js\" is not followed: no file of the repository backs it (a generated file?)"
+    },
+    {
+      "family": "error-path",
+      "site": "scripts/test_research_apis.js:3",
+      "reason": "import \"./lib/crypto_oracle.js\" is not followed: no file of the repository backs it (a generated file?)"
+    }
+  ]
+}

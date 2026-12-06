@@ -1,0 +1,352 @@
+{"fn":"resolvePositionalMarket","args":[null,"x",null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[true,[],null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},{},["a",1]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},{},true],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},true,{"a":"b"}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["x",[],{"a":"b"}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":"b"},[],"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},null,true],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[true,["a",1],[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["x",{},{"a":"b"}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,[],null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},true,{}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[true,true,true],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,{"a":{"b":"c"}},null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":"b"},{"a":{"b":"c"}},{}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,["a",1],true],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[true,{"a":{"b":"c"}},true],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},0,{"a":{"b":"c"}}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},{},[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":"b"},0,true],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},{"a":{"b":"c"}},[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["x",null,{}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[["a",1],{"a":"b"},[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":"b"},[],{"a":{"b":"c"}}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,{"a":{"b":"c"}},"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},{},{"a":"b"}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["x",["a",1],{"a":{"b":"c"}}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},["a",1],"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[["a",1],["a",1],0],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["x",{"a":"b"},{"a":"b"}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},{},0],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,["a",1],{}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[["a",1],0,"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},0,{}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},{"a":"b"},[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,{"a":"b"},{}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["x",[],null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,{},0],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},null,{"a":"b"}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[["a",1],[],true],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[[],null,{"a":{"b":"c"}}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},[],0],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":"b"},0,{}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},["a",1],0],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},[],{"a":"b"}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["x",true,{"a":"b"}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,null,true],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,0,null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},{"a":{"b":"c"}},null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":"b"},{"a":{"b":"c"}},true],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},null,0],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},{},"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,"x",true],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,0,["a",1]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},{},{"a":{"b":"c"}}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,"x",["a",1]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[[],0,{"a":{"b":"c"}}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[[],{"a":"b"},"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[["a",1],{"a":{"b":"c"}},["a",1]],"ok":"a","post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},"x","x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[true,0,{"a":"b"}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["x",{"a":{"b":"c"}},[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,"x","x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[[],[],{}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,["a",1],"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,{"a":"b"},{"a":{"b":"c"}}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":"b"},["a",1],{"a":{"b":"c"}}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,[],true],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[[],"x",["a",1]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},{"a":"b"},{"a":"b"}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},null,["a",1]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,["a",1],null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,"x","x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,["a",1],0],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},"x",0],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[["a",1],"x",null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[["a",1],true,{}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["x",{},{}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["x",{"a":"b"},0],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":"b"},[],[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[["a",1],["a",1],["a",1]],"ok":"a","post":true}
+{"fn":"resolvePositionalMarket","args":[[],"x",{"a":"b"}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,{"a":{"b":"c"}},true],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":"b"},{"a":{"b":"c"}},null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,true,0],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[true,"x",true],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":"b"},0,null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[[],null,[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},true,{"a":{"b":"c"}}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},["a",1],{"a":{"b":"c"}}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},{},{}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["x",{},"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["x",{"a":"b"},true],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["x",{"a":{"b":"c"}},null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,{"a":{"b":"c"}},{"a":"b"}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},[],["a",1]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":"b"},true,{}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[["a",1],[],{"a":{"b":"c"}}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[["a",1],{},0],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},{"a":{"b":"c"}},true],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},"x",{"a":{"b":"c"}}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,{"a":{"b":"c"}},{}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":"b"},["a",1],"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,"x",{"a":"b"}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":"b"},[],["a",1]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[["a",1],[],["a",1]],"ok":"a","post":true}
+{"fn":"resolvePositionalMarket","args":[true,"x",{"a":{"b":"c"}}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},["a",1],{"a":"b"}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["x",["a",1],"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,["a",1],{}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,{},["a",1]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[true,null,{"a":{"b":"c"}}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["x",0,[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":"b"},{"a":{"b":"c"}},0],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,{"a":{"b":"c"}},"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[["a",1],true,null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},[],[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[true,true,0],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,null,["a",1]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[[],["a",1],{"a":"b"}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},{"a":"b"},"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":"b"},{"a":{"b":"c"}},[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":"b"},{},"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},{"a":"b"},{"a":{"b":"c"}}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":"b"},{"a":"b"},[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,null,[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["x",true,{"a":{"b":"c"}}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[["a",1],0,true],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},{},{"a":"b"}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[["a",1],{"a":"b"},["a",1]],"ok":"a","post":true}
+{"fn":"resolvePositionalMarket","args":["x",{"a":"b"},[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,true,"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[true,{"a":{"b":"c"}},"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,["a",1],0],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},{"a":"b"},{"a":"b"}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,"x",true],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},"x",{"a":{"b":"c"}}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["x","x",null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":"b"},"x",{"a":{"b":"c"}}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":"b"},true,{"a":"b"}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,{"a":"b"},[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},{"a":"b"},0],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},["a",1],null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,0,{"a":"b"}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[[],["a",1],["a",1]],"ok":"a","post":true}
+{"fn":"resolvePositionalMarket","args":["x","x",{"a":{"b":"c"}}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,{"a":"b"},"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[["a",1],{},"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[["a",1],true,[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,true,{}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},{"a":{"b":"c"}},{"a":"b"}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["x",true,["a",1]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},["a",1],["a",1]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},{},true],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,null,["a",1]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},"x",{}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[["a",1],{},[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,["a",1],"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},["a",1],"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[[],"x",null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[["a",1],null,[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,"x",{"a":{"b":"c"}}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["x",{"a":"b"},"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[["a",1],{},{"a":{"b":"c"}}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[true,null,{}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},"x",["a",1]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[true,0,"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["x",{},{"a":{"b":"c"}}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[["a",1],[],[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[[],{},"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,{"a":"b"},"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[[],true,0],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[[],{"a":"b"},{}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[["a",1],null,["a",1]],"ok":"a","post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":{"b":"c"}},null,[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[true,[],[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,{},{"a":"b"}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,[],"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,[],null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,{"a":"b"},true],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,{"a":"b"},null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[[],null,"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,[],0],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,0,[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":"b"},true,["a",1]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["x",0,{}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},0,"x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[true,"x","x"],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"a":"b"},{"a":"b"},null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},["a",1],null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[["a",1],{},{}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},[],0],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},true,0],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[true,{"a":"b"},[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,true,["a",1]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},{"a":{"b":"c"}},["a",1]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,"x",["a",1]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[[],[],true],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,{},null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[0,"x",{}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"2":4,"10":3,"zebra":1,"apple":2,"é":5,"Apple":6},"x",null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"n":9007199254740992,"f":1e+21,"t":0.1,"neg":-7},"x",null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[[3,1,2],"x",null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{},"x",null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,{"2":4,"10":3,"zebra":1,"apple":2,"é":5,"Apple":6},null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,{"n":9007199254740992,"f":1e+21,"t":0.1,"neg":-7},null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,[3,1,2],null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,{},null],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,"x",{"2":4,"10":3,"zebra":1,"apple":2,"é":5,"Apple":6}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,"x",{"n":9007199254740992,"f":1e+21,"t":0.1,"neg":-7}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,"x",[3,1,2]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[null,"x",{}],"ok":null,"post":true}
+{"fn":"resolvePositionalSignal","args":[[],"x"],"ok":"","post":true}
+{"fn":"resolvePositionalSignal","args":[[],null],"ok":"","post":true}
+{"fn":"resolvePositionalSignal","args":[null,{"a":{"b":"c"}}],"ok":"","post":true}
+{"fn":"resolvePositionalSignal","args":[["a",1],{}],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":[["a",1],["a",1]],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":[true,null],"ok":"true","post":true}
+{"fn":"resolvePositionalSignal","args":[0,["a",1]],"ok":"0","post":true}
+{"fn":"resolvePositionalSignal","args":[{},null],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[{"a":{"b":"c"}},["a",1]],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[0,null],"ok":"0","post":true}
+{"fn":"resolvePositionalSignal","args":[[],true],"ok":"","post":true}
+{"fn":"resolvePositionalSignal","args":["x",[]],"ok":"x","post":true}
+{"fn":"resolvePositionalSignal","args":[{"a":{"b":"c"}},{"a":"b"}],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[true,{"a":"b"}],"ok":"true","post":true}
+{"fn":"resolvePositionalSignal","args":[0,{}],"ok":"0","post":true}
+{"fn":"resolvePositionalSignal","args":[true,{"a":{"b":"c"}}],"ok":"true","post":true}
+{"fn":"resolvePositionalSignal","args":[0,{"a":"b"}],"ok":"0","post":true}
+{"fn":"resolvePositionalSignal","args":[{"a":"b"},[]],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":["x",{}],"ok":"x","post":true}
+{"fn":"resolvePositionalSignal","args":[null,{"a":"b"}],"ok":"","post":true}
+{"fn":"resolvePositionalSignal","args":[{"a":"b"},{"a":{"b":"c"}}],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[0,"x"],"ok":"0","post":true}
+{"fn":"resolvePositionalSignal","args":[null,{}],"ok":"","post":true}
+{"fn":"resolvePositionalSignal","args":[{"a":{"b":"c"}},{"a":{"b":"c"}}],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[{"a":{"b":"c"}},[]],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":["x",true],"ok":"x","post":true}
+{"fn":"resolvePositionalSignal","args":[{"a":"b"},{}],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":["x",["a",1]],"ok":"x","post":true}
+{"fn":"resolvePositionalSignal","args":[true,true],"ok":"true","post":true}
+{"fn":"resolvePositionalSignal","args":[["a",1],{"a":{"b":"c"}}],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":[["a",1],[]],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":[{"a":"b"},0],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[{"a":"b"},"x"],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[null,["a",1]],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":[{},{}],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[[],{"a":"b"}],"ok":"","post":true}
+{"fn":"resolvePositionalSignal","args":[true,{}],"ok":"true","post":true}
+{"fn":"resolvePositionalSignal","args":[{"a":"b"},null],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[0,{"a":{"b":"c"}}],"ok":"0","post":true}
+{"fn":"resolvePositionalSignal","args":[{},true],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":["x","x"],"ok":"x","post":true}
+{"fn":"resolvePositionalSignal","args":[true,["a",1]],"ok":"true","post":true}
+{"fn":"resolvePositionalSignal","args":[{},"x"],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[{"a":{"b":"c"}},"x"],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[null,"x"],"ok":"","post":true}
+{"fn":"resolvePositionalSignal","args":[{},["a",1]],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[["a",1],"x"],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":[null,null],"ok":"","post":true}
+{"fn":"resolvePositionalSignal","args":[["a",1],0],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":[[],{}],"ok":"","post":true}
+{"fn":"resolvePositionalSignal","args":["x",{"a":"b"}],"ok":"x","post":true}
+{"fn":"resolvePositionalSignal","args":[null,0],"ok":"","post":true}
+{"fn":"resolvePositionalSignal","args":[{"a":{"b":"c"}},true],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[[],0],"ok":"","post":true}
+{"fn":"resolvePositionalSignal","args":[[],[]],"ok":"","post":true}
+{"fn":"resolvePositionalSignal","args":[true,"x"],"ok":"true","post":true}
+{"fn":"resolvePositionalSignal","args":[{},{"a":"b"}],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[{"a":"b"},{"a":"b"}],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[{"a":{"b":"c"}},null],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[true,0],"ok":"true","post":true}
+{"fn":"resolvePositionalSignal","args":[{"a":"b"},true],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[{},[]],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[["a",1],null],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":[0,[]],"ok":"0","post":true}
+{"fn":"resolvePositionalSignal","args":[["a",1],true],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":[0,0],"ok":"0","post":true}
+{"fn":"resolvePositionalSignal","args":[{"a":{"b":"c"}},0],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[["a",1],{"a":"b"}],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":[null,[]],"ok":"","post":true}
+{"fn":"resolvePositionalSignal","args":[{"a":"b"},["a",1]],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[true,[]],"ok":"true","post":true}
+{"fn":"resolvePositionalSignal","args":[{"a":{"b":"c"}},{}],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[null,true],"ok":"","post":true}
+{"fn":"resolvePositionalSignal","args":[[],{"a":{"b":"c"}}],"ok":"","post":true}
+{"fn":"resolvePositionalSignal","args":["x",{"a":{"b":"c"}}],"ok":"x","post":true}
+{"fn":"resolvePositionalSignal","args":["x",null],"ok":"x","post":true}
+{"fn":"resolvePositionalSignal","args":["x",0],"ok":"x","post":true}
+{"fn":"resolvePositionalSignal","args":[[],["a",1]],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":[{},{"a":{"b":"c"}}],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[{},0],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[0,true],"ok":"0","post":true}
+{"fn":"resolvePositionalSignal","args":["X","x"],"ok":"x","post":true}
+{"fn":"resolvePositionalSignal","args":["x","X"],"ok":"x","post":true}
+{"fn":"resolvePositionalSignal","args":[{"2":4,"10":3,"zebra":1,"apple":2,"é":5,"Apple":6},"x"],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[{"n":9007199254740992,"f":1e+21,"t":0.1,"neg":-7},"x"],"ok":"[object object]","post":true}
+{"fn":"resolvePositionalSignal","args":[[3,1,2],"x"],"ok":"3,1,2","post":true}
+{"fn":"resolvePositionalSignal","args":[[],{"2":4,"10":3,"zebra":1,"apple":2,"é":5,"Apple":6}],"ok":"","post":true}
+{"fn":"resolvePositionalSignal","args":[[],{"n":9007199254740992,"f":1e+21,"t":0.1,"neg":-7}],"ok":"","post":true}
+{"fn":"resolvePositionalSignal","args":[[],[3,1,2]],"ok":"","post":true}
+{"fn":"resolvePositionalMarket","args":["top market","buy top market",[{"slug":"btc-100k"}]],"ok":{"slug":"btc-100k"},"post":true}
+{"fn":"resolvePositionalMarket","args":["","get me the best prediction",[{"slug":"btc-100k"}]],"ok":{"slug":"btc-100k"},"post":true}
+{"fn":"resolvePositionalMarket","args":["btc market","buy a btc market",[{"slug":"btc-100k"}]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[1,"#1",[{"slug":"btc-100k"}]],"ok":{"slug":"btc-100k"},"post":true}
+{"fn":"resolvePositionalMarket","args":["top",null,[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["top",null,null],"ok":null,"post":true}
+{"fn":"resolvePositionalSignal","args":["# 1","buy # 1"],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":["","buy the best forecast"],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":["BTC signal","buy btc"],"ok":"btc signal","post":true}
+{"fn":"resolvePositionalSignal","args":[null,null],"ok":"","post":true}
+{"fn":"resolvePositionalMarket","args":["top market","buy top market",[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},"post":true}
+{"fn":"resolvePositionalMarket","args":["top","buy top",[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},"post":true}
+{"fn":"resolvePositionalMarket","args":["the top one","buy the top one",[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},"post":true}
+{"fn":"resolvePositionalMarket","args":["best market","buy best market",[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},"post":true}
+{"fn":"resolvePositionalMarket","args":["best one","buy best one",[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},"post":true}
+{"fn":"resolvePositionalMarket","args":["first","buy first",[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},"post":true}
+{"fn":"resolvePositionalMarket","args":["first market","buy first market",[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},"post":true}
+{"fn":"resolvePositionalMarket","args":["#1","buy #1",[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},"post":true}
+{"fn":"resolvePositionalMarket","args":["number 1","buy number 1",[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},"post":true}
+{"fn":"resolvePositionalMarket","args":["no. 1","buy no. 1",[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},"post":true}
+{"fn":"resolvePositionalMarket","args":["1st","buy 1st",[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},"post":true}
+{"fn":"resolvePositionalMarket","args":["most popular","buy most popular",[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},"post":true}
+{"fn":"resolvePositionalMarket","args":["biggest","buy biggest",[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},"post":true}
+{"fn":"resolvePositionalMarket","args":["hottest","buy hottest",[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},"post":true}
+{"fn":"resolvePositionalMarket","args":["1","buy 1",[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},"post":true}
+{"fn":"resolvePositionalMarket","args":["","buy the top market",[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},"post":true}
+{"fn":"resolvePositionalMarket","args":["","get me the best prediction",[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},"post":true}
+{"fn":"resolvePositionalMarket","args":["Will BTC close above $100k by 2026-12-31?","buy btc market",[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["spain round of 16","buy spain round of 16",[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["will-btc-hit-100k","buy the btc slug",[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["any market","buy any market",[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},"post":true}
+{"fn":"resolvePositionalMarket","args":["btc market","buy a btc market",[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["top market","buy top market",[]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["top market","buy top market",{"$undefined":true}],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":[{"$undefined":true},{"$undefined":true},[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":null,"post":true}
+{"fn":"resolvePositionalMarket","args":["top",{"$undefined":true},[{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},{"slug":"spain-round-of-16","question":"Will Spain reach the Round of 16 at the 2026 FIFA World Cup?","deployed":true,"deadline":1899999999},{"slug":"fed-cuts-july","question":"Will the Fed cut rates in July 2026?","deployed":false,"deadline":1899999999}]],"ok":{"slug":"will-btc-hit-100k","question":"Will BTC close above $100k by 2026-12-31?","deployed":true,"deadline":1899999999},"post":true}
+{"fn":"resolvePositionalSignal","args":["top signal","buy top signal"],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":["top","buy top"],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":["best signal","buy best signal"],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":["best","buy best"],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":["first signal","buy first signal"],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":["#1","buy #1"],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":["number 1","buy number 1"],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":["1","buy 1"],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":["","buy the top signal"],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":["","get me the best forecast"],"ok":"top","post":true}
+{"fn":"resolvePositionalSignal","args":["crypto signal","buy a crypto signal"],"ok":"crypto signal","post":true}
+{"fn":"resolvePositionalSignal","args":["BTC signal","buy a btc signal"],"ok":"btc signal","post":true}
+{"fn":"resolvePositionalSignal","args":["world cup","buy a world cup signal"],"ok":"world cup","post":true}
+{"fn":"resolvePositionalSignal","args":[{"$undefined":true},{"$undefined":true}],"ok":"","post":true}
+{"fn":"resolvePositionalSignal","args":["top signal",{"$undefined":true}],"ok":"top","post":true}

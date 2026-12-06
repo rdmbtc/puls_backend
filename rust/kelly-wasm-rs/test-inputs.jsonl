@@ -1,0 +1,3 @@
+{"fn":"computeKellySize","args":[{"confidence":0.8,"marketPrice":0.5,"side":"YES","bankrollUsdc":20,"fractionalMultiplier":0.5,"maxFraction":0.1}]}
+{"fn":"computeKellySize","args":[{"confidence":0.4,"marketPrice":0.6,"side":"YES","bankrollUsdc":20}]}
+{"fn":"computeKellySize","args":[{"confidence":0.2,"marketPrice":0.6,"side":"NO","bankrollUsdc":15,"fractionalMultiplier":0.5}]}

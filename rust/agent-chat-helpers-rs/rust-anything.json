@@ -1,0 +1,67 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "lib/agent_chat_helpers.js",
+  "language": "ts",
+  "kind": "wasm",
+  "crate_name": "agent-chat-helpers-rs",
+  "exports": [
+    {
+      "name": "resolvePositionalMarket",
+      "file": "lib/agent_chat_helpers.js",
+      "line": 68,
+      "params": [
+        {
+          "name": "ref",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "message",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "feed",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "unknown",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "resolvePositionalSignal",
+      "file": "lib/agent_chat_helpers.js",
+      "line": 87,
+      "params": [
+        {
+          "name": "ref",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "message",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "unknown",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [],
+  "end_state": "replace"
+}

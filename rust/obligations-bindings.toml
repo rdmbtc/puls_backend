@@ -1,0 +1,29 @@
+[[bind]]
+obligation = "route:lib/alpha.js#GET /api/alpha/list"
+cases = ["http:alpha-list"]
+reason = "Exercised directly with HTTP 200 parity match (overlap only with /api/alpha/:id)."
+
+[[bind]]
+obligation = "route:lib/bazaar.js#GET /api/bazaar/:id"
+cases = ["http:bazaar-item-ok"]
+reason = "Exercised directly via /api/bazaar/puls-lepton HTTP 200 parity match."
+
+[[bind]]
+obligation = "route:lib/bazaar.js#GET /api/bazaar/search"
+cases = ["http:bazaar-search-ok"]
+reason = "Exercised directly via /api/bazaar/search?q=prediction HTTP 200 parity match."
+
+[[bind]]
+obligation = "route:lib/blog.js#GET /api/blog/config"
+cases = ["http:blog-config"]
+reason = "Exercised directly with HTTP 200 parity match (overlap only with /api/blog/:id)."
+
+[[bind]]
+obligation = "route:lib/streaming.js#GET /api/streams/config"
+cases = ["http:streams-config"]
+reason = "Exercised directly with HTTP 200 parity match (overlap only with /api/streams/:id)."
+
+[[bind]]
+obligation = "route:server.js#GET /openapi/:name"
+cases = ["http:openapi-index", "http:openapi-alpha"]
+reason = "Exercised via /openapi/index.json and /openapi/alpha-sample.json HTTP 200 parity matches."

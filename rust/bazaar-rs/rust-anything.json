@@ -1,0 +1,44 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "lib/bazaar.js",
+  "language": "ts",
+  "kind": "wasm",
+  "crate_name": "bazaar-rs",
+  "exports": [
+    {
+      "name": "bazaarCatalog",
+      "file": "lib/bazaar.js",
+      "line": 125,
+      "params": [
+        {
+          "name": "sellerAddress",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "unknown",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "refreshBazaarQuality",
+      "file": "lib/bazaar.js",
+      "line": 144,
+      "reason": "kept on request"
+    },
+    {
+      "name": "registerBazaar",
+      "file": "lib/bazaar.js",
+      "line": 187,
+      "reason": "kept on request"
+    }
+  ],
+  "end_state": "replace"
+}

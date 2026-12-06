@@ -6,26 +6,52 @@ on:
   pull_request:
     branches: [main]
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  test:
+  rust:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
         with:
-          node-version: '22'
-          cache: 'npm'
+          components: rustfmt, clippy
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Install native build dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake clang pkg-config
 
-      - name: Lint
-        run: npm run lint
+      - name: Cache Cargo registry & targets
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            rust/app
+            rust/kelly-wasm-rs
+            rust/agent-chat-helpers-rs
+            rust/agent-reputation-rs
+            rust/payments-rs
+            rust/streaming-agent-rs
+            rust/bazaar-rs
 
-      - name: Run tests
-        run: npm test
+      - name: Format check
+        run: |
+          for crate in rust/app rust/kelly-wasm-rs rust/agent-chat-helpers-rs rust/agent-reputation-rs rust/payments-rs rust/streaming-agent-rs rust/bazaar-rs; do
+            cargo fmt --manifest-path "$crate/Cargo.toml" -- --check
+          done
 
-      - name: Syntax check server.js
-        run: node --check server.js
+      - name: Clippy (-D warnings)
+        run: |
+          for crate in rust/app rust/kelly-wasm-rs rust/agent-chat-helpers-rs rust/agent-reputation-rs rust/payments-rs rust/streaming-agent-rs rust/bazaar-rs; do
+            cargo clippy --manifest-path "$crate/Cargo.toml" --all-targets -- -D warnings
+          done
+
+      - name: Run Rust unit tests
+        run: |
+          for crate in rust/app rust/kelly-wasm-rs rust/agent-chat-helpers-rs rust/agent-reputation-rs rust/payments-rs rust/streaming-agent-rs rust/bazaar-rs; do
+            cargo test --manifest-path "$crate/Cargo.toml"
+          done
+
+      - name: Build release binary
+        run: cargo build --release --manifest-path rust/app/Cargo.toml

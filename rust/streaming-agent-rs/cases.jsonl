@@ -1,0 +1,126 @@
+{"fn":"decideStream","args":[{"a":{"b":"c"}}],"ok":{"worthIt":false,"ratePerSecUsdc":0.0002,"maxSeconds":18,"capUsdc":0.0006000000000000001,"reasoning":"conviction 0% below 32% — not worth paying per second now"},"post":true}
+{"fn":"decideStream","args":[{"a":"b"}],"ok":{"worthIt":false,"ratePerSecUsdc":0.0002,"maxSeconds":18,"capUsdc":0.0006000000000000001,"reasoning":"conviction 0% below 32% — not worth paying per second now"},"post":true}
+{"fn":"decideStream","args":[{}],"ok":{"worthIt":false,"ratePerSecUsdc":0.0002,"maxSeconds":18,"capUsdc":0.0006000000000000001,"reasoning":"conviction 0% below 32% — not worth paying per second now"},"post":true}
+{"fn":"decideStream","args":[[]],"ok":{"worthIt":false,"ratePerSecUsdc":0.0002,"maxSeconds":18,"capUsdc":0.0006000000000000001,"reasoning":"conviction 0% below 32% — not worth paying per second now"},"post":true}
+{"fn":"decideStream","args":[true],"ok":{"worthIt":false,"ratePerSecUsdc":0.0002,"maxSeconds":18,"capUsdc":0.0006000000000000001,"reasoning":"conviction 0% below 32% — not worth paying per second now"},"post":true}
+{"fn":"decideStream","args":[["a",1]],"ok":{"worthIt":false,"ratePerSecUsdc":0.0002,"maxSeconds":18,"capUsdc":0.0006000000000000001,"reasoning":"conviction 0% below 32% — not worth paying per second now"},"post":true}
+{"fn":"decideStream","args":["x"],"ok":{"worthIt":false,"ratePerSecUsdc":0.0002,"maxSeconds":18,"capUsdc":0.0006000000000000001,"reasoning":"conviction 0% below 32% — not worth paying per second now"},"post":true}
+{"fn":"decideStream","args":[0],"ok":{"worthIt":false,"ratePerSecUsdc":0.0002,"maxSeconds":18,"capUsdc":0.0006000000000000001,"reasoning":"conviction 0% below 32% — not worth paying per second now"},"post":true}
+{"fn":"decideStream","args":[null],"error":"Cannot destructure property 'bankrollUsdc' of 'object null' as it is null.","error_type":"TypeError","post":true}
+{"fn":"decideStream","args":[{"2":4,"10":3,"zebra":1,"apple":2,"é":5,"Apple":6}],"ok":{"worthIt":false,"ratePerSecUsdc":0.0002,"maxSeconds":18,"capUsdc":0.0006000000000000001,"reasoning":"conviction 0% below 32% — not worth paying per second now"},"post":true}
+{"fn":"decideStream","args":[{"n":9007199254740992,"f":1e+21,"t":0.1,"neg":-7}],"ok":{"worthIt":false,"ratePerSecUsdc":0.0002,"maxSeconds":18,"capUsdc":0.0006000000000000001,"reasoning":"conviction 0% below 32% — not worth paying per second now"},"post":true}
+{"fn":"decideStream","args":[[3,1,2]],"ok":{"worthIt":false,"ratePerSecUsdc":0.0002,"maxSeconds":18,"capUsdc":0.0006000000000000001,"reasoning":"conviction 0% below 32% — not worth paying per second now"},"post":true}
+{"fn":"decideContinue","args":["x"],"ok":{"keep":true,"marginalValuePerSec":0,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[null],"error":"Cannot destructure property 'elapsedSec' of 'object null' as it is null.","error_type":"TypeError","post":true}
+{"fn":"decideContinue","args":[["a",1]],"ok":{"keep":true,"marginalValuePerSec":0,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[0],"ok":{"keep":true,"marginalValuePerSec":0,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[true],"ok":{"keep":true,"marginalValuePerSec":0,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[[]],"ok":{"keep":true,"marginalValuePerSec":0,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"a":"b"}],"ok":{"keep":true,"marginalValuePerSec":0,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{}],"ok":{"keep":true,"marginalValuePerSec":0,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"a":{"b":"c"}}],"ok":{"keep":true,"marginalValuePerSec":0,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"2":4,"10":3,"zebra":1,"apple":2,"é":5,"Apple":6}],"ok":{"keep":true,"marginalValuePerSec":0,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"n":9007199254740992,"f":1e+21,"t":0.1,"neg":-7}],"ok":{"keep":true,"marginalValuePerSec":0,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[[3,1,2]],"ok":{"keep":true,"marginalValuePerSec":0,"reason":"next second still +EV"},"post":true}
+{"fn":"decideStream","args":[{"bankrollUsdc":5,"conviction":0.1}],"ok":{"worthIt":false,"ratePerSecUsdc":0.00025,"maxSeconds":22,"capUsdc":0.0055,"reasoning":"conviction 10% below 32% — not worth paying per second now"},"post":true}
+{"fn":"decideStream","args":[{"bankrollUsdc":5,"conviction":0.8}],"ok":{"worthIt":true,"ratePerSecUsdc":0.002,"maxSeconds":52,"capUsdc":0.1,"reasoning":"conviction 80% x bankroll $5.00 -> rent at $0.002/s, attention ~52s, cap $0.1000"},"post":true}
+{"fn":"decideStream","args":[{"bankrollUsdc":100000,"conviction":0.7}],"ok":{"worthIt":true,"ratePerSecUsdc":0.005,"maxSeconds":47,"capUsdc":0.1,"reasoning":"conviction 70% x bankroll $100000.00 -> rent at $0.005/s, attention ~47s, cap $0.1000"},"post":true}
+{"fn":"decideStream","args":[null],"error":"Cannot destructure property 'bankrollUsdc' of 'object null' as it is null.","error_type":"TypeError","post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":0,"ratePerSecUsdc":0.004,"conviction":0.8}],"ok":{"keep":true,"marginalValuePerSec":0.0136,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":60,"ratePerSecUsdc":0.004,"conviction":0.8}],"ok":{"keep":false,"marginalValuePerSec":0.000485,"reason":"marginal value fell below the per-second price — value extracted"},"post":true}
+{"fn":"decideContinue","args":[null],"error":"Cannot destructure property 'elapsedSec' of 'object null' as it is null.","error_type":"TypeError","post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":0,"ratePerSecUsdc":0.004,"conviction":0.8}],"ok":{"keep":true,"marginalValuePerSec":0.0136,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":60,"ratePerSecUsdc":0.004,"conviction":0.8}],"ok":{"keep":false,"marginalValuePerSec":0.000485,"reason":"marginal value fell below the per-second price — value extracted"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":2,"ratePerSecUsdc":0.004,"conviction":0.8}],"ok":{"keep":true,"marginalValuePerSec":0.01217,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":10,"ratePerSecUsdc":0.004,"conviction":0.8}],"ok":{"keep":true,"marginalValuePerSec":0.007803,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":25,"ratePerSecUsdc":0.004,"conviction":0.8}],"ok":{"keep":false,"marginalValuePerSec":0.003391,"reason":"marginal value fell below the per-second price — value extracted"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":0,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.0148,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":0.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.014395,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":1,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.014,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":1.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.013617,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":2,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.013244,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":2.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.012881,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":3,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.012528,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":3.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.012185,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":4,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.011851,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":4.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.011526,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.01121,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":5.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.010903,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":6,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.010605,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":6.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.010314,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":7,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.010032,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":7.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.009757,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":8,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.009489,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":8.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.00923,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":9,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.008977,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":9.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.008731,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":10,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.008492,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":10.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.008259,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":11,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.008033,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":11.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.007813,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":12,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.007599,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":12.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.00739,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":13,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.007188,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":13.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.006991,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":14,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.0068,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":14.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.006613,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":15,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.006432,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":15.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.006256,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":16,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.006084,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":16.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.005918,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":17,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.005756,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":17.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.005598,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":18,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.005445,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":18.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.005295,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":19,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.00515,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":19.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.005009,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":20,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.004872,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":20.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.004739,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":21,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.004609,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":21.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.004483,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":22,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.00436,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":22.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.00424,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":23,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.004124,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":23.5,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":true,"marginalValuePerSec":0.004011,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":24,"ratePerSecUsdc":0.004,"conviction":0.9}],"ok":{"keep":false,"marginalValuePerSec":0.003901,"reason":"marginal value fell below the per-second price — value extracted"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":0,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.01,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":0.5,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.009726,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":1,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.00946,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":1.5,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.0092,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":2,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.008948,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":2.5,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.008703,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":3,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.008465,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":3.5,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.008233,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":4,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.008007,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":4.5,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.007788,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":5,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.007575,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":5.5,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.007367,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":6,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.007165,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":6.5,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.006969,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":7,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.006778,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":7.5,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.006592,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":8,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.006412,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":8.5,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.006236,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":9,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.006065,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":9.5,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.005899,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":10,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.005738,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":10.5,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.00558,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":11,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.005427,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":11.5,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.005279,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":12,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.005134,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":12.5,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.004994,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":13,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.004857,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":13.5,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.004724,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":14,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.004594,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":14.5,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.004468,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":15,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.004346,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":15.5,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.004227,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":16,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":true,"marginalValuePerSec":0.004111,"reason":"next second still +EV"},"post":true}
+{"fn":"decideContinue","args":[{"elapsedSec":16.5,"ratePerSecUsdc":0.004,"conviction":0.5}],"ok":{"keep":false,"marginalValuePerSec":0.003998,"reason":"marginal value fell below the per-second price — value extracted"},"post":true}
+{"fn":"decideStream","args":[{"bankrollUsdc":5,"conviction":0.1}],"ok":{"worthIt":false,"ratePerSecUsdc":0.00025,"maxSeconds":22,"capUsdc":0.0055,"reasoning":"conviction 10% below 32% — not worth paying per second now"},"post":true}
+{"fn":"decideStream","args":[{"bankrollUsdc":5,"conviction":0.8}],"ok":{"worthIt":true,"ratePerSecUsdc":0.002,"maxSeconds":52,"capUsdc":0.1,"reasoning":"conviction 80% x bankroll $5.00 -> rent at $0.002/s, attention ~52s, cap $0.1000"},"post":true}
+{"fn":"decideStream","args":[{"bankrollUsdc":5,"conviction":0.4}],"ok":{"worthIt":true,"ratePerSecUsdc":0.001,"maxSeconds":35,"capUsdc":0.035,"reasoning":"conviction 40% x bankroll $5.00 -> rent at $0.001/s, attention ~35s, cap $0.0350"},"post":true}
+{"fn":"decideStream","args":[{"bankrollUsdc":5,"conviction":0.9}],"ok":{"worthIt":true,"ratePerSecUsdc":0.00225,"maxSeconds":56,"capUsdc":0.1,"reasoning":"conviction 90% x bankroll $5.00 -> rent at $0.00225/s, attention ~56s, cap $0.1000"},"post":true}
+{"fn":"decideStream","args":[{"bankrollUsdc":2,"conviction":0.7}],"ok":{"worthIt":true,"ratePerSecUsdc":0.0007,"maxSeconds":47,"capUsdc":0.0329,"reasoning":"conviction 70% x bankroll $2.00 -> rent at $0.0007/s, attention ~47s, cap $0.0329"},"post":true}
+{"fn":"decideStream","args":[{"bankrollUsdc":100000,"conviction":0.7}],"ok":{"worthIt":true,"ratePerSecUsdc":0.005,"maxSeconds":47,"capUsdc":0.1,"reasoning":"conviction 70% x bankroll $100000.00 -> rent at $0.005/s, attention ~47s, cap $0.1000"},"post":true}
+{"fn":"decideStream","args":[{"bankrollUsdc":0.5,"conviction":0.9}],"ok":{"worthIt":true,"ratePerSecUsdc":0.000225,"maxSeconds":56,"capUsdc":0.0126,"reasoning":"conviction 90% x bankroll $0.50 -> rent at $0.000225/s, attention ~56s, cap $0.0126"},"post":true}

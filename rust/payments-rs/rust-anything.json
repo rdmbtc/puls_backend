@@ -1,0 +1,62 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "lib/payments.js",
+  "language": "ts",
+  "kind": "wasm",
+  "crate_name": "payments-rs",
+  "exports": [
+    {
+      "name": "splitTakeRate",
+      "file": "lib/payments.js",
+      "line": 34,
+      "params": [
+        {
+          "name": "grossUsdc",
+          "ts_type": "number",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "{ netUsdc: number, treasuryFeeUsdc: number }",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "annotatePayment",
+      "file": "lib/payments.js",
+      "line": 116,
+      "params": [
+        {
+          "name": "raw",
+          "ts_type": "object",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "split",
+          "ts_type": "{ netUsdc: number, treasuryFeeUsdc: number }",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "object",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "usdcTransferWithTakeRate",
+      "file": "lib/payments.js",
+      "line": 62,
+      "reason": "kept on request"
+    }
+  ],
+  "end_state": "replace"
+}

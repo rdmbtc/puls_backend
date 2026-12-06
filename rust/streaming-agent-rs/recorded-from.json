@@ -1,0 +1,39 @@
+{
+  "unit": "lib/streaming_agent.js",
+  "files": 3,
+  "fingerprint": "658df56753023d66",
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false,
+    "messages": false
+  },
+  "cases": 126,
+  "cases_hash": "ba41a69592340ee2",
+  "coverage": {
+    "lines": 666,
+    "reached": 262,
+    "files": [
+      {
+        "file": "lib/circle_agent_wallet.js",
+        "lines": 378,
+        "reached": 108,
+        "missed": "34-41, 43-45, 49-51, 54-57, 61-63, 66-68, 80-97, 107-122, 124-159, 161-168, 178-183, 191-227, 234-252, 260-279, 286-302, 310-319, 323-336, 340-360, 372-387, 391-398"
+      },
+      {
+        "file": "lib/events.js",
+        "lines": 77,
+        "reached": 70,
+        "missed": "77-83"
+      },
+      {
+        "file": "lib/streaming_agent.js",
+        "lines": 211,
+        "reached": 84,
+        "missed": "95-100, 102-110, 112-125, 127-131, 133-141, 143-151, 153-155, 157-170, 172-177, 179-183, 185-195, 197-212, 214-233"
+      }
+    ]
+  },
+  "generated": 126,
+  "dropped": 0,
+  "inapplicable": 0
+}

@@ -1,0 +1,1 @@
+{"ok":true,"service":"puls-backend",[..],[..],"memory":{[..],[..],[..],[..]},[..],"sysMemTotalMb":20286,"cpus":4,[..],[..],[..],[..],"agents":{},"circuitBreakers":{"circle":{"isOpen":false,"failures":0}},"agentStack":{"chain":"ARC-TESTNET","agents":[],"session":"ready","topupsTodayUsdc":0,"topupDailyCapUsdc":60}}

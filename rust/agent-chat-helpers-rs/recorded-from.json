@@ -1,0 +1,27 @@
+{
+  "unit": "lib/agent_chat_helpers.js",
+  "files": 1,
+  "fingerprint": "f13d8e8846c741f3",
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false,
+    "messages": false
+  },
+  "cases": 352,
+  "cases_hash": "31d4f49b401fa2ba",
+  "coverage": {
+    "lines": 86,
+    "reached": 86,
+    "files": [
+      {
+        "file": "lib/agent_chat_helpers.js",
+        "lines": 86,
+        "reached": 86,
+        "missed": ""
+      }
+    ]
+  },
+  "generated": 352,
+  "dropped": 0,
+  "inapplicable": 0
+}

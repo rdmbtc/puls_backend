@@ -1,0 +1,5 @@
+{"fn":"candidateUserIds","args":["nova"]}
+{"fn":"candidateUserIds","args":["vega"]}
+{"fn":"candidateUserIds","args":["atlas"]}
+{"fn":"reputationsToList","args":[[{"title":"vega|agent_swarm_cygnus|ref","message":"{\"raterKey\":\"vega\",\"targetUserId\":\"agent_swarm_cygnus\",\"refId\":\"ref\",\"score\":40,\"tag\":\"duel-win\",\"txHash\":\"\",\"skipped\":\"no-target-address\"}"}]]}
+{"fn":"reputationsToList","args":[[{"title":"vega|agent_swarm_a1|ref","message":"{\"raterKey\":\"vega\",\"targetUserId\":\"agent_swarm_a1\",\"refId\":\"ref\",\"score\":90,\"tag\":\"duel-win\",\"txHash\":\"0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}"},{"title":"vega|agent_swarm_a2|ref","message":"{\"raterKey\":\"vega\",\"targetUserId\":\"agent_swarm_a2\",\"refId\":\"ref\",\"score\":90,\"tag\":\"duel-win\",\"txHash\":\"0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}"},{"title":"atlas|agent_swarm_a1|ref","message":"{\"raterKey\":\"atlas\",\"targetUserId\":\"agent_swarm_a1\",\"refId\":\"ref\",\"score\":60,\"tag\":\"duel-win\",\"txHash\":\"0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}"}]]}

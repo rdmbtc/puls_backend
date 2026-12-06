@@ -1,0 +1,1006 @@
+use std::time::{Duration, Instant};
+
+use alloy::network::EthereumWallet;
+use alloy::primitives::{Address, B256, Bytes, U256, keccak256};
+use alloy::providers::{Provider, ProviderBuilder};
+use alloy::signers::local::PrivateKeySigner;
+use alloy::sol;
+use alloy::sol_types::SolCall;
+use serde_json::{Value, json};
+use tracing::warn;
+
+use crate::reqwest;
+use crate::state::{AppState, events};
+
+pub const ARC_CHAIN_ID: u64 = 5042002;
+pub const USDC_ADDRESS: &str = "0x3600000000000000000000000000000000000000";
+pub const PUBLIC_ARC_RPC: &str = "https://rpc.testnet.arc.network";
+pub const IDENTITY_REGISTRY: &str = "0x8004A818BFB912233c491871b3d84c89A494BD9e";
+#[allow(dead_code)]
+pub const MEMO_CONTRACT: &str = "0x5294E9927c3306DcBaDb03fe70b92e01cCede505";
+pub const GAMMA_BASE: &str = "https://gamma-api.polymarket.com";
+
+sol! {
+    #[allow(missing_docs)]
+    interface IERC20 {
+        function balanceOf(address account) external view returns (uint256);
+        function allowance(address owner, address spender) external view returns (uint256);
+        function approve(address spender, uint256 amount) external returns (bool);
+        function transfer(address to, uint256 amount) external returns (bool);
+    }
+
+    #[allow(missing_docs)]
+    #[sol(rpc)]
+    interface ILMSRMarket {
+        function getMarketInfo() external view returns (
+            string memory _slug,
+            uint256 _deadline,
+            bool _resolved,
+            bool _outcome,
+            uint256 _yesOutstanding,
+            uint256 _noOutstanding
+        );
+        function getUserPosition(address user) external view returns (
+            uint256 _yesShares,
+            uint256 _noShares,
+            bool _claimed
+        );
+        function buyYes(uint256 amount) external;
+        function buyNo(uint256 amount) external;
+        function resolve(bool _outcome) external;
+    }
+
+    #[allow(missing_docs)]
+    #[sol(rpc)]
+    interface ILMSRFactory {
+        function createMarket(string calldata slug, uint256 deadline, uint256 b) external returns (address market);
+        function allMarkets() external view returns (address[] memory);
+    }
+
+    #[allow(missing_docs)]
+    #[sol(rpc)]
+    interface IUMAAdapter {
+        function registerMarket(address market, string calldata question) external;
+        function adminResolve(address market, bool outcome) external;
+        function getResolution(address market) external view returns (
+            bool registered,
+            bool requested,
+            bool settled,
+            uint256 requestTimestamp,
+            bytes memory ancillaryData,
+            uint8 oracleState
+        );
+        function bond() external view returns (uint256);
+        function liveness() external view returns (uint256);
+    }
+
+    #[allow(missing_docs)]
+    #[sol(rpc)]
+    interface IMemoContract {
+        function memo(address target, bytes calldata data, bytes32 memoId, bytes calldata memoData) external;
+    }
+
+    #[allow(missing_docs)]
+    interface IAgentBond {
+        function bondCount() external view returns (uint256);
+        function totalBondedUsdc() external view returns (uint256);
+        function totalSlashedUsdc() external view returns (uint256);
+        function totalReturnedUsdc() external view returns (uint256);
+        function activeBondedUsdc() external view returns (uint256);
+    }
+
+    #[allow(missing_docs)]
+    interface IAgentDuel {
+        function duelCount() external view returns (uint256);
+        function totalDueledUsdc() external view returns (uint256);
+        function totalPaidUsdc() external view returns (uint256);
+        function lockedUsdc() external view returns (uint256);
+        function duelsSettled() external view returns (uint256);
+    }
+
+    #[allow(missing_docs)]
+    #[sol(rpc)]
+    interface IPulsWalrusRegistry {
+        struct ProofAnchor {
+            bytes32 sha256Hash;
+            string morseEntryId;
+            string walrusBlobId;
+            uint8 proofType;
+            uint64 timestamp;
+        }
+
+        function anchorProof(
+            uint256 marketId,
+            bytes32 sha256Hash,
+            string calldata morseEntryId,
+            string calldata walrusBlobId,
+            uint8 proofType
+        ) external;
+
+        function getMarketProofs(uint256 marketId) external view returns (ProofAnchor[] memory);
+        function totalProofs() external view returns (uint256);
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct MarketOnChainInfo {
+    #[allow(dead_code)]
+    pub slug: String,
+    pub deadline: u64,
+    pub resolved: bool,
+    pub outcome: bool,
+    pub yes_outstanding: u128,
+    pub no_outstanding: u128,
+}
+
+#[derive(Clone, Debug)]
+pub struct UserOnChainPos {
+    pub yes_shares: u128,
+    pub no_shares: u128,
+    pub claimed: bool,
+}
+
+pub fn rpc_urls() -> Vec<String> {
+    let mut urls = Vec::new();
+    for var in ["ARC_RPC_URL", "RPC_URL"] {
+        if let Ok(u) = std::env::var(var) {
+            let trimmed = u.trim().to_string();
+            if !trimmed.is_empty() && !urls.contains(&trimmed) {
+                urls.push(trimmed);
+            }
+        }
+    }
+    if !urls.iter().any(|u| u == PUBLIC_ARC_RPC) {
+        urls.push(PUBLIC_ARC_RPC.to_string());
+    }
+    urls
+}
+
+pub fn normalize_tx_hash(raw: &str) -> String {
+    let clean = raw.trim();
+    if !clean.starts_with("0x") && !clean.starts_with("0X") {
+        return clean.to_string();
+    }
+    let hex_part = &clean[2..];
+    if hex_part.len() < 64 {
+        format!("0x{:0>64}", hex_part)
+    } else {
+        clean.to_string()
+    }
+}
+
+pub async fn rpc_json_call(state: &AppState, method: &str, params: Value) -> Result<Value, String> {
+    let urls = rpc_urls();
+    let payload = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": method,
+        "params": params,
+    });
+
+    for url in urls {
+        let req = state
+            .http
+            .post(&url)
+            .timeout(Duration::from_secs(8))
+            .json(&payload);
+        match req.send().await {
+            Ok(resp) => {
+                if resp.status().as_u16() == 429 || !resp.status().is_success() {
+                    continue;
+                }
+                if let Ok(parsed) = resp.json::<Value>().await {
+                    if parsed.get("error").is_some() {
+                        continue;
+                    }
+                    return Ok(parsed);
+                }
+            }
+            Err(_) => continue,
+        }
+    }
+    Err(format!("All Arc RPC nodes failed for {method}"))
+}
+
+pub async fn eth_call_failover(
+    state: &AppState,
+    to: &str,
+    calldata: &[u8],
+) -> Result<Bytes, String> {
+    let hex_data = format!("0x{}", hex::encode(calldata));
+    let res = rpc_json_call(
+        state,
+        "eth_call",
+        json!([{ "to": to, "data": hex_data }, "latest"]),
+    )
+    .await?;
+    let hex_str = res
+        .get("result")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "Missing eth_call result".to_string())?;
+    let clean = hex_str.strip_prefix("0x").unwrap_or(hex_str);
+    let bytes = hex::decode(clean).map_err(|e| format!("Invalid eth_call hex result: {e}"))?;
+    Ok(Bytes::from(bytes))
+}
+
+pub async fn get_block_number(state: &AppState) -> Result<u64, String> {
+    let res = rpc_json_call(state, "eth_blockNumber", json!([])).await?;
+    let hex_str = res
+        .get("result")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "Missing block number".to_string())?;
+    let clean = hex_str.strip_prefix("0x").unwrap_or(hex_str);
+    u64::from_str_radix(clean, 16).map_err(|e| format!("Invalid block hex: {e}"))
+}
+
+pub async fn get_transaction_receipt(
+    state: &AppState,
+    tx_hash: &str,
+) -> Result<Option<Value>, String> {
+    let norm = normalize_tx_hash(tx_hash);
+    let res = rpc_json_call(state, "eth_getTransactionReceipt", json!([norm])).await?;
+    match res.get("result") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => Ok(Some(v.clone())),
+    }
+}
+
+pub async fn get_usdc_balance_micro(state: &AppState, address: &str) -> Result<u128, String> {
+    let addr: Address = address
+        .trim()
+        .parse()
+        .map_err(|e| format!("Invalid address {address}: {e}"))?;
+    let call = IERC20::balanceOfCall { account: addr };
+    let calldata = call.abi_encode();
+
+    let urls = rpc_urls();
+    let hex_data = format!("0x{}", hex::encode(&calldata));
+    let payload = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "eth_call",
+        "params": [{ "to": USDC_ADDRESS, "data": hex_data }, "latest"],
+    });
+
+    for (idx, url) in urls.iter().enumerate() {
+        let Ok(resp) = state
+            .http
+            .post(url)
+            .timeout(Duration::from_secs(6))
+            .json(&payload)
+            .send()
+            .await
+        else {
+            continue;
+        };
+        if !resp.status().is_success() {
+            continue;
+        }
+        if let Ok(parsed) = resp.json::<Value>().await
+            && let Some(hex_res) = parsed.get("result").and_then(Value::as_str)
+            && let Ok(raw_bytes) = hex::decode(hex_res.strip_prefix("0x").unwrap_or(hex_res))
+            && let Ok(val) = IERC20::balanceOfCall::abi_decode_returns(&raw_bytes)
+        {
+            let micro = val.to::<u128>();
+            // Match server.js line 2045: if primary RPC returns 0, double-check public RPC.
+            if micro == 0 && idx + 1 < urls.len() {
+                continue;
+            }
+            return Ok(micro);
+        }
+    }
+    Ok(0)
+}
+
+pub async fn read_allowance(state: &AppState, owner: &str, spender: &str) -> Result<U256, String> {
+    let cache_key = format!("{}:{}", owner.to_lowercase(), spender.to_lowercase());
+    let val = state
+        .allowance_cache
+        .get_or_fetch(&cache_key, || async {
+            let o: Address = owner
+                .trim()
+                .parse()
+                .map_err(|e| format!("Invalid owner: {e}"))?;
+            let s: Address = spender
+                .trim()
+                .parse()
+                .map_err(|e| format!("Invalid spender: {e}"))?;
+            let call = IERC20::allowanceCall {
+                owner: o,
+                spender: s,
+            };
+            let raw = eth_call_failover(state, USDC_ADDRESS, &call.abi_encode()).await?;
+            let amt = IERC20::allowanceCall::abi_decode_returns(&raw)
+                .map_err(|e| format!("allowance decode failed: {e}"))?;
+            Ok(Value::String(amt.to_string()))
+        })
+        .await?;
+    val.as_str()
+        .unwrap_or("0")
+        .parse::<U256>()
+        .map_err(|e| format!("allowance parse error: {e}"))
+}
+
+pub async fn get_market_info_cached(
+    state: &AppState,
+    contract_address: &str,
+) -> Result<MarketOnChainInfo, String> {
+    let key = contract_address.trim().to_lowercase();
+    let val = state
+        .market_info_cache
+        .get_or_fetch(&key, || async {
+            let call = ILMSRMarket::getMarketInfoCall {};
+            let raw = eth_call_failover(state, contract_address, &call.abi_encode()).await?;
+            let out = ILMSRMarket::getMarketInfoCall::abi_decode_returns(&raw)
+                .map_err(|e| format!("getMarketInfo decode: {e}"))?;
+            Ok(json!({
+                "slug": out._slug,
+                "deadline": out._deadline.to::<u64>(),
+                "resolved": out._resolved,
+                "outcome": out._outcome,
+                "yesOutstanding": out._yesOutstanding.to::<u128>().to_string(),
+                "noOutstanding": out._noOutstanding.to::<u128>().to_string(),
+            }))
+        })
+        .await?;
+
+    Ok(MarketOnChainInfo {
+        slug: val
+            .get("slug")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        deadline: val.get("deadline").and_then(Value::as_u64).unwrap_or(0),
+        resolved: val
+            .get("resolved")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        outcome: val.get("outcome").and_then(Value::as_bool).unwrap_or(false),
+        yes_outstanding: val
+            .get("yesOutstanding")
+            .and_then(Value::as_str)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0),
+        no_outstanding: val
+            .get("noOutstanding")
+            .and_then(Value::as_str)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0),
+    })
+}
+
+pub async fn get_user_position(
+    state: &AppState,
+    contract_address: &str,
+    user_address: &str,
+) -> Result<UserOnChainPos, String> {
+    let u: Address = user_address
+        .trim()
+        .parse()
+        .map_err(|e| format!("Invalid address: {e}"))?;
+    let call = ILMSRMarket::getUserPositionCall { user: u };
+    let raw = eth_call_failover(state, contract_address, &call.abi_encode()).await?;
+    let out = ILMSRMarket::getUserPositionCall::abi_decode_returns(&raw)
+        .map_err(|e| format!("getUserPosition decode: {e}"))?;
+    Ok(UserOnChainPos {
+        yes_shares: out._yesShares.to::<u128>(),
+        no_shares: out._noShares.to::<u128>(),
+        claimed: out._claimed,
+    })
+}
+
+pub fn admin_signer() -> Option<PrivateKeySigner> {
+    let raw = std::env::var("PRIVATE_KEY").ok()?.trim().to_string();
+    if raw.is_empty() {
+        return None;
+    }
+    raw.parse::<PrivateKeySigner>().ok()
+}
+
+pub fn admin_address() -> Option<String> {
+    admin_signer().map(|s| format!("{:?}", s.address()))
+}
+
+pub async fn get_treasury_usdc_balance(state: &AppState) -> Option<f64> {
+    let addr = admin_address()?;
+    let micro = get_usdc_balance_micro(state, &addr).await.ok()?;
+    Some((micro as f64) / 1_000_000.0)
+}
+
+/// Deploy or return existing LMSRMarket contract address for `slug` via LMSRMarketFactory.
+pub async fn get_or_deploy_market(
+    state: &AppState,
+    slug: &str,
+    deadline_secs: u64,
+) -> Result<String, String> {
+    if let Some(m) = state.puls_cache.market_by_slug(slug)
+        && let Some(addr) = m.get("contract_address").and_then(Value::as_str)
+        && !addr.is_empty()
+    {
+        return Ok(addr.to_string());
+    }
+
+    let _guard = state.deploy_lock.lock().await;
+    if let Some(m) = state.puls_cache.market_by_slug(slug)
+        && let Some(addr) = m.get("contract_address").and_then(Value::as_str)
+        && !addr.is_empty()
+    {
+        return Ok(addr.to_string());
+    }
+
+    let factory_str = std::env::var("FACTORY_ADDRESS")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "FACTORY_ADDRESS not set in backend".to_string())?;
+    let factory_addr: Address = factory_str
+        .parse()
+        .map_err(|e| format!("Invalid FACTORY_ADDRESS: {e}"))?;
+
+    let signer =
+        admin_signer().ok_or_else(|| "Admin wallet credentials not configured".to_string())?;
+    let admin_addr = signer.address();
+    let wallet = EthereumWallet::from(signer);
+    let rpc_url: reqwest::Url = rpc_urls()
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| PUBLIC_ARC_RPC.to_string())
+        .parse()
+        .map_err(|e| format!("Invalid RPC URL: {e}"))?;
+    let provider = ProviderBuilder::new().wallet(wallet).connect_http(rpc_url);
+
+    let b_usdc = std::env::var("MARKET_LIQUIDITY_B")
+        .ok()
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v >= 1.0)
+        .unwrap_or(10.0);
+    let b_micro = (b_usdc * 1_000_000.0).round() as u128;
+    let initial_cost = U256::from(((b_micro as f64) * std::f64::consts::LN_2).round() as u128);
+
+    let allowance = read_allowance(state, &format!("{admin_addr:?}"), &factory_str).await?;
+    let usdc_addr: Address = USDC_ADDRESS.parse().expect("valid USDC address");
+    if allowance < initial_cost {
+        let calldata = IERC20::approveCall {
+            spender: factory_addr,
+            amount: U256::MAX,
+        }
+        .abi_encode();
+        let tx = alloy::rpc::types::TransactionRequest::default()
+            .to(usdc_addr)
+            .input(calldata.into());
+        let pending = provider
+            .send_transaction(tx)
+            .await
+            .map_err(|e| format!("USDC approve failed: {e}"))?;
+        let _ = pending
+            .get_receipt()
+            .await
+            .map_err(|e| format!("Approve receipt failed: {e}"))?;
+    }
+
+    let bal = get_usdc_balance_micro(state, &format!("{admin_addr:?}")).await?;
+    if U256::from(bal) < initial_cost {
+        return Err(format!(
+            "Deployer has insufficient USDC ({bal} < {initial_cost}) to deploy market {slug}"
+        ));
+    }
+
+    let factory = ILMSRFactory::new(factory_addr, &provider);
+    let pending = factory
+        .createMarket(
+            slug.to_string(),
+            U256::from(deadline_secs),
+            U256::from(b_micro),
+        )
+        .send()
+        .await
+        .map_err(|e| format!("createMarket failed: {e}"))?;
+    let _receipt = pending
+        .get_receipt()
+        .await
+        .map_err(|e| format!("createMarket receipt failed: {e}"))?;
+
+    let all_markets = factory
+        .allMarkets()
+        .call()
+        .await
+        .map_err(|e| format!("allMarkets failed: {e}"))?;
+    let deployed = all_markets
+        .last()
+        .ok_or_else(|| "Failed to retrieve deployed market address from factory".to_string())?;
+    let deployed_str = format!("{deployed:?}");
+
+    // Persist + broadcast
+    if let Some(pool) = state.pg.as_ref() {
+        let _ = sqlx::query(
+            "INSERT INTO deployed_markets (slug, contract_address, deadline, resolved, outcome) \
+             VALUES ($1, $2, $3, false, false) \
+             ON CONFLICT (slug) DO UPDATE SET contract_address = EXCLUDED.contract_address, deadline = EXCLUDED.deadline",
+        )
+        .bind(slug)
+        .bind(&deployed_str)
+        .bind(deadline_secs as i64)
+        .execute(pool)
+        .await;
+    }
+
+    state.emit_event(
+        events::MARKET_ACTIVATED,
+        json!({
+            "slug": slug,
+            "contract_address": deployed_str,
+            "deadline": deadline_secs,
+            "resolved": false,
+            "outcome": false,
+        }),
+    );
+
+    Ok(deployed_str)
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnchorReceipt {
+    pub tx_hash: String,
+    pub block_number: String,
+    pub relayer: String,
+    pub registry_address: String,
+    pub chain_id: u64,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketProofItem {
+    pub sha256_hash: String,
+    pub morse_entry_id: String,
+    pub walrus_blob_id: String,
+    pub proof_type: u8,
+    pub timestamp: u64,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentBetReceipt {
+    pub agent_address: String,
+    pub market_address: String,
+    pub side: String,
+    pub amount_usdc: String,
+    pub amount_units: String,
+    pub usdc_decimals: u8,
+    pub usdc_address: String,
+    pub approve_tx_hash: Option<String>,
+    pub bet_tx_hash: String,
+    pub block_number: String,
+    pub chain_id: u64,
+}
+
+fn relayer_signer() -> Option<PrivateKeySigner> {
+    std::env::var("RELAYER_PRIVATE_KEY")
+        .or_else(|_| std::env::var("PRIVATE_KEY"))
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .and_then(|s| s.parse::<PrivateKeySigner>().ok())
+}
+
+fn registry_address_from_env() -> Result<Address, String> {
+    let raw = std::env::var("PULS_WALRUS_REGISTRY_ADDRESS")
+        .or_else(|_| std::env::var("WALRUS_REGISTRY_ADDRESS"))
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            "PulsWalrusRegistry address not configured (set PULS_WALRUS_REGISTRY_ADDRESS)"
+                .to_string()
+        })?;
+    raw.parse::<Address>()
+        .map_err(|e| format!("Invalid PulsWalrusRegistry address: {e}"))
+}
+
+/// Anchor a cryptographic proof hash on `PulsWalrusRegistry.sol` (Arc Testnet).
+pub async fn anchor_walrus_proof_onchain(
+    market_id: u64,
+    sha256_hex_str: &str,
+    morse_entry_id: &str,
+    walrus_blob_id: &str,
+    proof_type: u8,
+) -> Result<AnchorReceipt, String> {
+    let registry_addr = registry_address_from_env()?;
+    let signer = relayer_signer().ok_or_else(|| {
+        "Relayer wallet not configured (set RELAYER_PRIVATE_KEY or PRIVATE_KEY)".to_string()
+    })?;
+    let relayer_addr = signer.address();
+    let wallet = EthereumWallet::from(signer);
+    let rpc_url: reqwest::Url = rpc_urls()
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| PUBLIC_ARC_RPC.to_string())
+        .parse()
+        .map_err(|e| format!("Invalid RPC URL: {e}"))?;
+    let provider = ProviderBuilder::new().wallet(wallet).connect_http(rpc_url);
+
+    let clean_hash = sha256_hex_str.strip_prefix("0x").unwrap_or(sha256_hex_str);
+    let hash_bytes = hex::decode(clean_hash).unwrap_or_default();
+    let hash_b256 = if hash_bytes.len() == 32 {
+        B256::from_slice(&hash_bytes)
+    } else {
+        keccak256(walrus_blob_id.as_bytes())
+    };
+
+    let reg = IPulsWalrusRegistry::new(registry_addr, &provider);
+    let pending = reg
+        .anchorProof(
+            U256::from(market_id),
+            hash_b256,
+            morse_entry_id.to_string(),
+            walrus_blob_id.to_string(),
+            proof_type,
+        )
+        .send()
+        .await
+        .map_err(|e| format!("anchorProof tx failed: {e}"))?;
+    let receipt = pending
+        .get_receipt()
+        .await
+        .map_err(|e| format!("anchorProof receipt failed: {e}"))?;
+
+    Ok(AnchorReceipt {
+        tx_hash: format!("{:#x}", receipt.transaction_hash),
+        block_number: receipt.block_number.unwrap_or(0).to_string(),
+        relayer: format!("{relayer_addr:#x}"),
+        registry_address: format!("{registry_addr:#x}"),
+        chain_id: ARC_CHAIN_ID,
+    })
+}
+
+/// Read anchored Walrus proofs for a market from `PulsWalrusRegistry.sol`.
+pub async fn get_market_proofs(market_id: u64) -> Result<Vec<MarketProofItem>, String> {
+    let registry_addr = registry_address_from_env()?;
+    let rpc_url: reqwest::Url = rpc_urls()
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| PUBLIC_ARC_RPC.to_string())
+        .parse()
+        .map_err(|e| format!("Invalid RPC URL: {e}"))?;
+    let provider = ProviderBuilder::new().connect_http(rpc_url);
+    let reg = IPulsWalrusRegistry::new(registry_addr, &provider);
+    let proofs = reg
+        .getMarketProofs(U256::from(market_id))
+        .call()
+        .await
+        .map_err(|e| format!("getMarketProofs failed: {e}"))?;
+
+    Ok(proofs
+        .into_iter()
+        .map(|p| MarketProofItem {
+            sha256_hash: format!("{:#x}", p.sha256Hash),
+            morse_entry_id: p.morseEntryId,
+            walrus_blob_id: p.walrusBlobId,
+            proof_type: p.proofType,
+            timestamp: p.timestamp,
+        })
+        .collect())
+}
+
+/// Read total proof count from `PulsWalrusRegistry.sol`.
+pub async fn get_walrus_registry_total() -> Result<u64, String> {
+    let registry_addr = registry_address_from_env()?;
+    let rpc_url: reqwest::Url = rpc_urls()
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| PUBLIC_ARC_RPC.to_string())
+        .parse()
+        .map_err(|e| format!("Invalid RPC URL: {e}"))?;
+    let provider = ProviderBuilder::new().connect_http(rpc_url);
+    let reg = IPulsWalrusRegistry::new(registry_addr, &provider);
+    let total = reg
+        .totalProofs()
+        .call()
+        .await
+        .map_err(|e| format!("totalProofs failed: {e}"))?;
+    Ok(total.try_into().unwrap_or(u64::MAX))
+}
+
+/// Execute a direct 6-decimal USDC bet from the relayer/agent EOA on Arc Testnet.
+pub async fn execute_direct_agent_bet(
+    market_address: &str,
+    side: &str,
+    amount_usdc: &str,
+) -> Result<AgentBetReceipt, String> {
+    let signer = relayer_signer().ok_or_else(|| {
+        "Relayer wallet not configured (set RELAYER_PRIVATE_KEY or PRIVATE_KEY)".to_string()
+    })?;
+    let agent_addr = signer.address();
+    let market_addr: Address = market_address
+        .trim()
+        .parse()
+        .map_err(|e| format!("Invalid marketAddress: {e}"))?;
+    let usdc_addr: Address = USDC_ADDRESS.parse().expect("valid USDC address");
+
+    let parsed = alloy::primitives::utils::parse_units(amount_usdc.trim(), 6)
+        .map_err(|e| format!("Invalid USDC amount: {e}"))?;
+    let amount_units: U256 = parsed.into();
+    if amount_units.is_zero() {
+        return Err("Bet amount must be greater than 0 USDC".to_string());
+    }
+
+    let wallet = EthereumWallet::from(signer);
+    let rpc_url: reqwest::Url = rpc_urls()
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| PUBLIC_ARC_RPC.to_string())
+        .parse()
+        .map_err(|e| format!("Invalid RPC URL: {e}"))?;
+    let provider = ProviderBuilder::new().wallet(wallet).connect_http(rpc_url);
+
+    let bal_call = IERC20::balanceOfCall {
+        account: agent_addr,
+    }
+    .abi_encode();
+    let bal_raw = provider
+        .call(
+            alloy::rpc::types::TransactionRequest::default()
+                .to(usdc_addr)
+                .input(bal_call.into()),
+        )
+        .await
+        .map_err(|e| format!("USDC balanceOf failed: {e}"))?;
+    let balance = if bal_raw.len() >= 32 {
+        U256::from_be_slice(&bal_raw[bal_raw.len() - 32..])
+    } else {
+        U256::ZERO
+    };
+    if balance < amount_units {
+        return Err(format!(
+            "Insufficient USDC balance on Arc Testnet: have {balance} units, need {amount_units} units"
+        ));
+    }
+
+    let allow_call = IERC20::allowanceCall {
+        owner: agent_addr,
+        spender: market_addr,
+    }
+    .abi_encode();
+    let allow_raw = provider
+        .call(
+            alloy::rpc::types::TransactionRequest::default()
+                .to(usdc_addr)
+                .input(allow_call.into()),
+        )
+        .await
+        .map_err(|e| format!("USDC allowance failed: {e}"))?;
+    let allowance = if allow_raw.len() >= 32 {
+        U256::from_be_slice(&allow_raw[allow_raw.len() - 32..])
+    } else {
+        U256::ZERO
+    };
+
+    let mut approve_tx_hash = None;
+    if allowance < amount_units {
+        let approve_data = IERC20::approveCall {
+            spender: market_addr,
+            amount: amount_units,
+        }
+        .abi_encode();
+        let pending = provider
+            .send_transaction(
+                alloy::rpc::types::TransactionRequest::default()
+                    .to(usdc_addr)
+                    .input(approve_data.into()),
+            )
+            .await
+            .map_err(|e| format!("USDC approve failed: {e}"))?;
+        let receipt = pending
+            .get_receipt()
+            .await
+            .map_err(|e| format!("USDC approve receipt failed: {e}"))?;
+        approve_tx_hash = Some(format!("{:#x}", receipt.transaction_hash));
+    }
+
+    let market = ILMSRMarket::new(market_addr, &provider);
+    let pending_bet = if side.eq_ignore_ascii_case("NO") {
+        market.buyNo(amount_units).send().await
+    } else {
+        market.buyYes(amount_units).send().await
+    }
+    .map_err(|e| format!("LMSR bet send failed: {e}"))?;
+    let bet_receipt = pending_bet
+        .get_receipt()
+        .await
+        .map_err(|e| format!("LMSR bet receipt failed: {e}"))?;
+
+    Ok(AgentBetReceipt {
+        agent_address: format!("{agent_addr:#x}"),
+        market_address: format!("{market_addr:#x}"),
+        side: if side.eq_ignore_ascii_case("NO") {
+            "NO".to_string()
+        } else {
+            "YES".to_string()
+        },
+        amount_usdc: amount_usdc.to_string(),
+        amount_units: amount_units.to_string(),
+        usdc_decimals: 6,
+        usdc_address: USDC_ADDRESS.to_string(),
+        approve_tx_hash,
+        bet_tx_hash: format!("{:#x}", bet_receipt.transaction_hash),
+        block_number: bet_receipt.block_number.unwrap_or(0).to_string(),
+        chain_id: ARC_CHAIN_ID,
+    })
+}
+
+/// Resilient Polymarket Gamma API client matching `lib/polymarket_client.js` (retries + stale cache).
+pub async fn fetch_gamma(state: &AppState, path: &str) -> Result<Value, String> {
+    let retries: usize = std::env::var("GAMMA_RETRIES")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(3);
+    let timeout_ms: u64 = std::env::var("GAMMA_TIMEOUT_MS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(8000);
+    let stale_ttl_secs: u64 = std::env::var("GAMMA_STALE_TTL_MS")
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+        .map(|ms| ms / 1000)
+        .unwrap_or(600);
+
+    let url = format!("{GAMMA_BASE}{path}");
+    let mut last_err = String::from("Gamma fetch failed");
+
+    for attempt in 0..retries {
+        match state
+            .http
+            .get(&url)
+            .timeout(Duration::from_millis(timeout_ms))
+            .header("Accept", "application/json")
+            .header("User-Agent", "PulsBackend-Rust/1.0")
+            .send()
+            .await
+        {
+            Ok(resp) => {
+                if resp.status().as_u16() == 429 {
+                    let retry_after = resp
+                        .headers()
+                        .get("retry-after")
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|s| s.parse::<u64>().ok())
+                        .unwrap_or(1)
+                        .min(5);
+                    tokio::time::sleep(Duration::from_secs(retry_after)).await;
+                    last_err = "Gamma HTTP 429 rate limited".to_string();
+                    continue;
+                }
+                if !resp.status().is_success() {
+                    last_err = format!("Gamma HTTP {}", resp.status());
+                } else if let Ok(data) = resp.json::<Value>().await {
+                    let mut g = state.gamma_cache.write().expect("gamma rwlock poisoned");
+                    if g.len() > 200 {
+                        g.clear();
+                    }
+                    g.insert(path.to_string(), (Instant::now(), data.clone()));
+                    return Ok(data);
+                } else {
+                    last_err = "Gamma invalid JSON".to_string();
+                }
+            }
+            Err(e) => {
+                last_err = e.to_string();
+            }
+        }
+        if attempt + 1 < retries {
+            tokio::time::sleep(Duration::from_millis(250 * (1 << attempt))).await;
+        }
+    }
+
+    let stale = {
+        let g = state.gamma_cache.read().expect("gamma rwlock poisoned");
+        g.get(path).and_then(|(ts, data)| {
+            if ts.elapsed().as_secs() <= stale_ttl_secs {
+                Some(data.clone())
+            } else {
+                None
+            }
+        })
+    };
+    if let Some(cached) = stale {
+        warn!("[gamma] serving stale cached data for {path} after error: {last_err}");
+        return Ok(cached);
+    }
+
+    Err(last_err)
+}
+
+pub fn display_prices(onchain_yes: Option<f64>, pm_yes: Option<f64>) -> (f64, f64) {
+    if let Some(pm) = pm_yes
+        && pm.is_finite()
+        && (0.0..=1.0).contains(&pm)
+    {
+        return (pm, 1.0 - pm);
+    }
+    if let Some(oc) = onchain_yes
+        && oc.is_finite()
+        && (0.0..=1.0).contains(&oc)
+    {
+        return (oc, 1.0 - oc);
+    }
+    (0.5, 0.5)
+}
+
+async fn send_admin_tx(to: Address, calldata: Bytes, label: &str) -> Result<String, String> {
+    let signer = admin_signer()
+        .ok_or_else(|| "Admin wallet credentials (PRIVATE_KEY) not configured".to_string())?;
+    let wallet = EthereumWallet::from(signer);
+    let mut last_err = String::from("No RPC URLs available");
+    for raw_url in rpc_urls() {
+        let Ok(rpc_url) = raw_url.parse::<reqwest::Url>() else {
+            continue;
+        };
+        let provider = ProviderBuilder::new()
+            .wallet(wallet.clone())
+            .connect_http(rpc_url);
+        let tx = alloy::rpc::types::TransactionRequest::default()
+            .to(to)
+            .input(calldata.clone().into());
+        match provider.send_transaction(tx).await {
+            Ok(pending) => {
+                let rc = pending
+                    .get_receipt()
+                    .await
+                    .map_err(|e| format!("{label} receipt failed: {e}"))?;
+                return Ok(format!("{:#x}", rc.transaction_hash));
+            }
+            Err(e) => last_err = format!("{label} send failed on {raw_url}: {e}"),
+        }
+    }
+    Err(last_err)
+}
+
+/// Resolve a legacy LMSRMarket contract directly using the admin wallet (`PRIVATE_KEY`).
+pub async fn resolve_market_onchain(market_address: &str, outcome: bool) -> Result<String, String> {
+    let market_addr: Address = market_address
+        .trim()
+        .parse()
+        .map_err(|e| format!("Invalid market address {market_address}: {e}"))?;
+    let calldata = ILMSRMarket::resolveCall { _outcome: outcome }.abi_encode();
+    send_admin_tx(market_addr, Bytes::from(calldata), "LMSR resolve").await
+}
+
+/// Treasury USDC transfer routed through `MEMO_CONTRACT` (used as fallback when Circle faucet returns 429).
+pub async fn send_treasury_memo_transfer(
+    to_address: &str,
+    agent_key: &str,
+    amount_usdc: f64,
+) -> Result<String, String> {
+    let to_addr: Address = to_address
+        .trim()
+        .parse()
+        .map_err(|e| format!("Invalid recipient address {to_address}: {e}"))?;
+    if !amount_usdc.is_finite() || amount_usdc <= 0.0 {
+        return Err("Transfer amount must be positive".to_string());
+    }
+    let micro = (amount_usdc * 1_000_000.0).round() as u128;
+    let usdc_addr: Address = USDC_ADDRESS.parse().expect("valid USDC address");
+    let memo_contract: Address = MEMO_CONTRACT.parse().expect("valid MEMO contract");
+
+    let inner = IERC20::transferCall {
+        to: to_addr,
+        amount: U256::from(micro),
+    }
+    .abi_encode();
+    let memo_id = keccak256(format!("bankroll:{agent_key}").as_bytes());
+    let memo_payload = json!({
+        "kind": "bankroll",
+        "agent": agent_key,
+        "usdc": amount_usdc,
+    })
+    .to_string();
+    let call = IMemoContract::memoCall {
+        target: usdc_addr,
+        data: Bytes::from(inner),
+        memoId: memo_id,
+        memoData: Bytes::from(memo_payload.into_bytes()),
+    }
+    .abi_encode();
+
+    send_admin_tx(memo_contract, Bytes::from(call), "Treasury memo transfer").await
+}

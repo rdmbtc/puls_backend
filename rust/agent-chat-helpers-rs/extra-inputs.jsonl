@@ -1,0 +1,10 @@
+{"fn":"resolvePositionalMarket","args":["top market","buy top market",[{"slug":"btc-100k"}]]}
+{"fn":"resolvePositionalMarket","args":["","get me the best prediction",[{"slug":"btc-100k"}]]}
+{"fn":"resolvePositionalMarket","args":["btc market","buy a btc market",[{"slug":"btc-100k"}]]}
+{"fn":"resolvePositionalMarket","args":[1,"#1",[{"slug":"btc-100k"}]]}
+{"fn":"resolvePositionalMarket","args":["top",null,[]]}
+{"fn":"resolvePositionalMarket","args":["top",null,null]}
+{"fn":"resolvePositionalSignal","args":["# 1","buy # 1"]}
+{"fn":"resolvePositionalSignal","args":["","buy the best forecast"]}
+{"fn":"resolvePositionalSignal","args":["BTC signal","buy btc"]}
+{"fn":"resolvePositionalSignal","args":[null,null]}

@@ -1,0 +1,20 @@
+[request]
+method = "GET"
+path = "/api/live"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+access-control-expose-headers = "PAYMENT-REQUIRED"
+cache-control = "public, max-age=5, s-maxage=5, stale-while-revalidate=15"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+ratelimit-limit = "300"
+ratelimit-policy = "300;w=60"
+ratelimit-remaining = "250"
+ratelimit-reset = "60"
+vary = "Origin, Accept-Encoding"
+x-request-id = "[..]"

@@ -1,0 +1,7 @@
+{"fn":"decideStream","args":[{"bankrollUsdc":5,"conviction":0.1}]}
+{"fn":"decideStream","args":[{"bankrollUsdc":5,"conviction":0.8}]}
+{"fn":"decideStream","args":[{"bankrollUsdc":100000,"conviction":0.7}]}
+{"fn":"decideStream","args":[null]}
+{"fn":"decideContinue","args":[{"elapsedSec":0,"ratePerSecUsdc":0.004,"conviction":0.8}]}
+{"fn":"decideContinue","args":[{"elapsedSec":60,"ratePerSecUsdc":0.004,"conviction":0.8}]}
+{"fn":"decideContinue","args":[null]}

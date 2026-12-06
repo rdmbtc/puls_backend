@@ -1,0 +1,134 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "lib/agent_reputation.js",
+  "language": "ts",
+  "kind": "wasm",
+  "crate_name": "agent-reputation-rs",
+  "exports": [
+    {
+      "name": "scoreForDuel",
+      "file": "lib/agent_reputation.js",
+      "line": 63,
+      "params": [
+        {
+          "name": "raterWon",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "unknown",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "scoreForSignal",
+      "file": "lib/agent_reputation.js",
+      "line": 68,
+      "params": [
+        {
+          "name": "confidence",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "unknown",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "reviewKey",
+      "file": "lib/agent_reputation.js",
+      "line": 77,
+      "params": [
+        {
+          "name": "raterKey",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "targetUserId",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "refId",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "unknown",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "candidateUserIds",
+      "file": "lib/agent_reputation.js",
+      "line": 92,
+      "params": [
+        {
+          "name": "key",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "unknown",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "reputationsToList",
+      "file": "lib/agent_reputation.js",
+      "line": 146,
+      "params": [
+        {
+          "name": "rows",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "unknown",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "feedbackHashOf",
+      "file": "lib/agent_reputation.js",
+      "line": 82,
+      "reason": "kept on request"
+    },
+    {
+      "name": "aggregateReputations",
+      "file": "lib/agent_reputation.js",
+      "line": 105,
+      "reason": "kept on request"
+    },
+    {
+      "name": "initAgentReputation",
+      "file": "lib/agent_reputation.js",
+      "line": 154,
+      "reason": "kept on request"
+    }
+  ],
+  "end_state": "replace"
+}

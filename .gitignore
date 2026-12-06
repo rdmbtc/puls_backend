@@ -58,3 +58,6 @@ probe_*.cjs
 probe_*.js
 mk_token.cjs
 certs/
+**/target/
+*.replay_hold
+!.env.example

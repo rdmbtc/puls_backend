@@ -1,0 +1,11 @@
+.git/
+.github/
+.env
+.env.*
+node_modules/
+**/target/
+rust/.app-record/
+rust/app-cases/
+test/
+*.log
+scratch/

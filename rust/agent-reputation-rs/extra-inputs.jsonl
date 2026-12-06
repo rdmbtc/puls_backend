@@ -1,0 +1,9 @@
+{"fn":"scoreForDuel","args":[true]}
+{"fn":"scoreForDuel","args":[false]}
+{"fn":"scoreForSignal","args":[0.85]}
+{"fn":"scoreForSignal","args":[85]}
+{"fn":"scoreForSignal","args":[null]}
+{"fn":"scoreForSignal","args":["bad"]}
+{"fn":"reviewKey","args":["VEGA","agent_swarm_atlas","ref-1"]}
+{"fn":"candidateUserIds","args":["vega"]}
+{"fn":"reputationsToList","args":[[{"title":"x|y|z","message":"{\"raterKey\":\"vega\",\"targetUserId\":\"agent_swarm_a1\",\"score\":80,\"txHash\":\"0x1\"}"},{"title":"only|title","message":"{\"targetUserId\":\"agent_swarm_a2\",\"score\":90,\"txHash\":\"0x2\"}"},{"title":"skip","message":"{\"raterKey\":\"vega\",\"skipped\":\"reason\"}"},null]]}

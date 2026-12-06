@@ -1,0 +1,33 @@
+{
+  "unit": "lib/payments.js",
+  "files": 2,
+  "fingerprint": "dafa613c202c3da2",
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false,
+    "messages": false
+  },
+  "cases": 1240,
+  "cases_hash": "2573461637e86bf1",
+  "coverage": {
+    "lines": 195,
+    "reached": 145,
+    "files": [
+      {
+        "file": "lib/events.js",
+        "lines": 77,
+        "reached": 70,
+        "missed": "77-83"
+      },
+      {
+        "file": "lib/payments.js",
+        "lines": 118,
+        "reached": 75,
+        "missed": "37-38, 63-73, 75-86, 88-103, 105-106"
+      }
+    ]
+  },
+  "generated": 1240,
+  "dropped": 0,
+  "inapplicable": 0
+}

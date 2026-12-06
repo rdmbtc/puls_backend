@@ -1,0 +1,9 @@
+{"fn":"splitTakeRate","args":[10.0]}
+{"fn":"splitTakeRate","args":[0.001]}
+{"fn":"splitTakeRate","args":[0]}
+{"fn":"splitTakeRate","args":[-5]}
+{"fn":"splitTakeRate","args":["1.234567"]}
+{"fn":"splitTakeRate","args":[null]}
+{"fn":"annotatePayment","args":[{"endpoint":"/api/alpha/sample"},{"netUsdc":0.95,"treasuryFeeUsdc":0.05}]}
+{"fn":"annotatePayment","args":[null,{"netUsdc":0.95,"treasuryFeeUsdc":0.05}]}
+{"fn":"annotatePayment","args":[{},null]}

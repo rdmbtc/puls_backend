@@ -1,0 +1,56 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "lib/streaming_agent.js",
+  "language": "ts",
+  "kind": "wasm",
+  "crate_name": "streaming-agent-rs",
+  "exports": [
+    {
+      "name": "decideStream",
+      "file": "lib/streaming_agent.js",
+      "line": 47,
+      "params": [
+        {
+          "name": "arg0",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "{worthIt:boolean, ratePerSecUsdc:number, maxSeconds:number, capUsdc:number, reasoning:string}",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "decideContinue",
+      "file": "lib/streaming_agent.js",
+      "line": 80,
+      "params": [
+        {
+          "name": "arg0",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "{keep:boolean, marginalValuePerSec:number, reason:string}",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "registerStreamingAgent",
+      "file": "lib/streaming_agent.js",
+      "line": 94,
+      "reason": "kept on request"
+    }
+  ],
+  "end_state": "replace"
+}
