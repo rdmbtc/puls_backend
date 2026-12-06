@@ -1178,7 +1178,10 @@ async fn auth_refresh(
     }
 
     match auth::sign_puls_direct_token(&payload) {
-        Ok(fresh) => json_response(StatusCode::OK, &json!({ "ok": true, "token": fresh })),
+        Ok(fresh) => json_response(
+            StatusCode::OK,
+            &json!({ "ok": true, "userId": sub, "token": fresh }),
+        ),
         Err(e) => json_response(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": e })),
     }
 }

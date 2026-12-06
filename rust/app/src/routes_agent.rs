@@ -59,6 +59,7 @@ pub fn router() -> Router<()> {
         // Remaining Parity Routes
         .route("/api/auth/google", get(auth_google))
         .route("/api/auth/google/callback", get(auth_google_callback))
+        .route("/api/auth/google/exchange", post(auth_google_exchange))
         .route("/api/copy/followers", get(copy_followers))
         .route("/api/copy/status", get(copy_status))
         .route("/api/markets/news-candidates", get(news_candidates))
@@ -1712,7 +1713,54 @@ async fn strategy_set(
     json_response(StatusCode::OK, &json!({ "strategy": strat }))
 }
 
-// ── Remaining Parity Routes ──────────────────────────────────────────────────
+// ── Direct Google OAuth (bypasses discontinued Supabase auth egress) ──────────
+
+fn percent_encode(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for &b in input.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+fn form_encode(pairs: &[(&str, &str)]) -> String {
+    pairs
+        .iter()
+        .map(|(k, v)| format!("{}={}", percent_encode(k), percent_encode(v)))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+fn is_allowed_google_redirect_uri(uri: &str) -> bool {
+    let trimmed = uri.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if let Ok(env_uri) = std::env::var("GOOGLE_REDIRECT_URI")
+        && env_uri.trim() == trimmed
+    {
+        return true;
+    }
+    matches!(
+        trimmed,
+        "https://app.pulsmarket.tech"
+            | "https://pulsmarket.tech"
+            | "https://puls-api.mercenta.xyz/api/auth/google/callback"
+            | "https://api.pulsmarket.tech/api/auth/google/callback"
+    )
+}
+
+fn default_google_redirect_uri() -> String {
+    std::env::var("GOOGLE_REDIRECT_URI")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "https://app.pulsmarket.tech".to_string())
+}
 
 async fn auth_google() -> Response {
     let client_id = std::env::var("GOOGLE_CLIENT_ID")
@@ -1727,9 +1775,11 @@ async fn auth_google() -> Response {
             None,
         );
     }
+    let redirect_uri = default_google_redirect_uri();
     let url = format!(
-        "https://accounts.google.com/o/oauth2/v2/auth?client_id={}&redirect_uri=https%3A%2F%2Fapi.pulsmarket.tech%2Fapi%2Fauth%2Fgoogle%2Fcallback&response_type=code&scope=openid%20email%20profile&prompt=select_account",
-        client_id
+        "https://accounts.google.com/o/oauth2/v2/auth?client_id={}&redirect_uri={}&response_type=code&scope=openid%20email%20profile&prompt=select_account&state=puls_google",
+        percent_encode(&client_id),
+        percent_encode(&redirect_uri),
     );
     Redirect::temporary(&url).into_response()
 }
@@ -1737,13 +1787,314 @@ async fn auth_google() -> Response {
 #[derive(Deserialize, Default)]
 struct OAuthCallbackQuery {
     code: Option<String>,
+    error: Option<String>,
 }
 
-async fn auth_google_callback(Query(q): Query<OAuthCallbackQuery>) -> impl IntoResponse {
-    if q.code.as_deref().unwrap_or("").is_empty() {
-        return Redirect::temporary("https://app.pulsmarket.tech/?error=missing_code");
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct OAuthExchangeBody {
+    code: Option<String>,
+    redirect_uri: Option<String>,
+}
+
+async fn exchange_google_code(
+    state: &AppState,
+    code: &str,
+    redirect_uri: &str,
+) -> Result<Value, (&'static str, String)> {
+    let client_id = std::env::var("GOOGLE_CLIENT_ID")
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let client_secret = std::env::var("GOOGLE_CLIENT_SECRET")
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if client_id.is_empty() || client_secret.is_empty() {
+        return Err((
+            "oauth_not_configured",
+            "GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET not configured on server.".to_string(),
+        ));
     }
-    Redirect::temporary("https://app.pulsmarket.tech/?error=oauth_exchange_unavailable")
+
+    let body = form_encode(&[
+        ("code", code),
+        ("client_id", &client_id),
+        ("client_secret", &client_secret),
+        ("redirect_uri", redirect_uri),
+        ("grant_type", "authorization_code"),
+    ]);
+
+    let token_res = state
+        .http
+        .post("https://oauth2.googleapis.com/token")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(body)
+        .timeout(Duration::from_secs(12))
+        .send()
+        .await
+        .map_err(|e| {
+            tracing::warn!("[Google OAuth] token request failed: {e}");
+            ("oauth_failed", format!("Google token request failed: {e}"))
+        })?;
+
+    let token_json: Value = token_res.json().await.map_err(|e| {
+        tracing::warn!("[Google OAuth] invalid token JSON: {e}");
+        (
+            "oauth_failed",
+            format!("Invalid Google token response: {e}"),
+        )
+    })?;
+
+    let Some(access_token) = token_json
+        .get("access_token")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    else {
+        let desc = token_json
+            .get("error_description")
+            .or_else(|| token_json.get("error"))
+            .and_then(Value::as_str)
+            .unwrap_or("missing access_token");
+        tracing::warn!("[Google OAuth] token exchange error: {desc}");
+        return Err((
+            "oauth_failed",
+            format!("Google token exchange failed: {desc}"),
+        ));
+    };
+
+    let user_res = state
+        .http
+        .get("https://www.googleapis.com/oauth2/v2/userinfo")
+        .bearer_auth(access_token)
+        .timeout(Duration::from_secs(12))
+        .send()
+        .await
+        .map_err(|e| {
+            tracing::warn!("[Google OAuth] userinfo failed: {e}");
+            ("auth_error", format!("Google userinfo request failed: {e}"))
+        })?;
+
+    let google_user: Value = user_res.json().await.map_err(|e| {
+        tracing::warn!("[Google OAuth] invalid userinfo JSON: {e}");
+        ("invalid_user_data", format!("Invalid Google userinfo: {e}"))
+    })?;
+
+    let google_id = google_user
+        .get("id")
+        .or_else(|| google_user.get("sub"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let email = google_user
+        .get("email")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if google_id.is_empty() || email.is_empty() {
+        return Err((
+            "invalid_user_data",
+            "Google account did not return id and email.".to_string(),
+        ));
+    }
+
+    let google_name = google_user
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let google_picture = google_user
+        .get("picture")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    let mut user_id: Option<String> = None;
+    let mut final_display_name: Option<String> = None;
+    let mut final_avatar_url: Option<String> = None;
+
+    if let Some(pool) = state.pg.as_ref() {
+        if let Ok(Some(row)) = sqlx::query(
+            "SELECT user_id, display_name, avatar_url FROM profiles WHERE LOWER(email) = LOWER($1) LIMIT 1",
+        )
+        .bind(&email)
+        .fetch_optional(pool)
+        .await
+        {
+            let j = crate::db::pg_row_to_json(&row);
+            let uid = j.get("user_id").and_then(Value::as_str).map(str::to_string);
+            let cur_name = j
+                .get("display_name")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let cur_avatar = j
+                .get("avatar_url")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            if let Some(ref uid_str) = uid {
+                if let Some(ref pic) = google_picture
+                    && cur_avatar
+                        .as_deref()
+                        .map(|a| a.is_empty() || a.contains("dicebear"))
+                        .unwrap_or(true)
+                {
+                    let _ = sqlx::query("UPDATE profiles SET avatar_url = $2 WHERE user_id = $1")
+                        .bind(uid_str)
+                        .bind(pic)
+                        .execute(pool)
+                        .await;
+                    final_avatar_url = Some(pic.clone());
+                } else {
+                    final_avatar_url = cur_avatar;
+                }
+                final_display_name = cur_name;
+                user_id = uid;
+            }
+        }
+
+        if user_id.is_none() {
+            let new_uid = format!("supabase_{}", uuid::Uuid::new_v4());
+            let name = google_name
+                .clone()
+                .unwrap_or_else(|| email.split('@').next().unwrap_or("trader").to_string());
+            let avatar = google_picture.clone().unwrap_or_else(|| {
+                format!("https://api.dicebear.com/7.x/bottts/png?size=128&seed={new_uid}")
+            });
+            if let Err(e) = sqlx::query(
+                "INSERT INTO profiles (user_id, email, display_name, avatar_url, bio) \
+                 VALUES ($1, $2, $3, $4, 'Trading prediction markets on Arc Testnet.') \
+                 ON CONFLICT (user_id) DO NOTHING",
+            )
+            .bind(&new_uid)
+            .bind(&email)
+            .bind(&name)
+            .bind(&avatar)
+            .execute(pool)
+            .await
+            {
+                tracing::warn!("[Google OAuth] profile insert warning: {e}");
+            }
+            user_id = Some(new_uid);
+            final_display_name = Some(name);
+            final_avatar_url = Some(avatar);
+        }
+    }
+
+    let uid = user_id.unwrap_or_else(|| format!("supabase_{}", uuid::Uuid::new_v4()));
+    let display_name = final_display_name
+        .or(google_name)
+        .unwrap_or_else(|| email.split('@').next().unwrap_or("trader").to_string());
+    let avatar_url = final_avatar_url
+        .or(google_picture)
+        .unwrap_or_else(|| format!("https://api.dicebear.com/7.x/bottts/png?size=128&seed={uid}"));
+
+    let token = auth::sign_puls_direct_token(&json!({
+        "sub": uid,
+        "email": email,
+        "user_metadata": {
+            "full_name": display_name,
+            "avatar_url": avatar_url,
+        }
+    }))
+    .map_err(|e| ("auth_error", e))?;
+
+    Ok(json!({
+        "ok": true,
+        "userId": uid,
+        "token": token,
+        "email": email,
+        "displayName": display_name,
+        "avatarUrl": avatar_url,
+    }))
+}
+
+async fn auth_google_callback(
+    Extension(state): Extension<Arc<AppState>>,
+    Query(q): Query<OAuthCallbackQuery>,
+) -> Response {
+    if let Some(err) = q.error.as_deref().filter(|s| !s.is_empty()) {
+        return Redirect::temporary(&format!(
+            "https://app.pulsmarket.tech/?error={}",
+            percent_encode(err)
+        ))
+        .into_response();
+    }
+    let Some(code) = q.code.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Redirect::temporary("https://app.pulsmarket.tech/?error=missing_code")
+            .into_response();
+    };
+    let redirect_uri = std::env::var("GOOGLE_CALLBACK_URI")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "https://api.pulsmarket.tech/api/auth/google/callback".to_string());
+
+    match exchange_google_code(&state, code, &redirect_uri).await {
+        Ok(session) => {
+            let uid = session.get("userId").and_then(Value::as_str).unwrap_or("");
+            let tok = session.get("token").and_then(Value::as_str).unwrap_or("");
+            let target = format!(
+                "https://app.pulsmarket.tech/#auth_token={}&user_id={}",
+                percent_encode(tok),
+                percent_encode(uid),
+            );
+            Redirect::temporary(&target).into_response()
+        }
+        Err((err_code, _)) => Redirect::temporary(&format!(
+            "https://app.pulsmarket.tech/?error={}",
+            percent_encode(err_code)
+        ))
+        .into_response(),
+    }
+}
+
+async fn auth_google_exchange(
+    Extension(state): Extension<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<OAuthExchangeBody>,
+) -> Response {
+    if let Some(resp) = check_route_limiter(&state.limiters.strict, &headers) {
+        return resp;
+    }
+    let Some(code) = body
+        .code
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            &json!({ "error": "Missing OAuth authorization code" }),
+        );
+    };
+    let redirect_uri = body
+        .redirect_uri
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(default_google_redirect_uri);
+    if !is_allowed_google_redirect_uri(&redirect_uri) {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            &json!({ "error": "Disallowed redirect_uri" }),
+        );
+    }
+
+    match exchange_google_code(&state, code, &redirect_uri).await {
+        Ok(session) => json_response(StatusCode::OK, &session),
+        Err((code_key, msg)) => {
+            let status = if code_key == "oauth_not_configured" {
+                StatusCode::SERVICE_UNAVAILABLE
+            } else {
+                StatusCode::UNAUTHORIZED
+            };
+            json_response(status, &json!({ "error": msg, "code": code_key }))
+        }
+    }
 }
 
 async fn copy_followers(
@@ -2424,4 +2775,26 @@ async fn swap_execute(
     Json(body): Json<Value>,
 ) -> Response {
     swap_estimate(Extension(state), headers, Json(body)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn google_oauth_encoding_and_allowlist() {
+        assert_eq!(
+            percent_encode("https://app.pulsmarket.tech"),
+            "https%3A%2F%2Fapp.pulsmarket.tech"
+        );
+        assert_eq!(
+            form_encode(&[("grant_type", "authorization_code"), ("a", "1+2")]),
+            "grant_type=authorization_code&a=1%2B2"
+        );
+        assert!(is_allowed_google_redirect_uri(
+            "https://app.pulsmarket.tech"
+        ));
+        assert!(!is_allowed_google_redirect_uri("https://evil.example.com"));
+        assert!(!is_allowed_google_redirect_uri(""));
+    }
 }
