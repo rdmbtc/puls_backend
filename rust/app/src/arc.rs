@@ -54,6 +54,7 @@ sol! {
         function calcSellNoUsdc(uint256 shares) external view returns (uint256);
         function claim() external;
         function resolve(bool _outcome) external;
+        function owner() external view returns (address);
     }
 
     #[allow(missing_docs)]
@@ -1326,14 +1327,58 @@ async fn send_admin_tx(to: Address, calldata: Bytes, label: &str) -> Result<Stri
     Err(last_err)
 }
 
-/// Resolve a legacy LMSRMarket contract directly using the admin wallet (`PRIVATE_KEY`).
+async fn read_contract_owner(market_addr: Address) -> Option<Address> {
+    for raw_url in rpc_urls() {
+        let Ok(rpc_url) = raw_url.parse::<reqwest::Url>() else {
+            continue;
+        };
+        let provider = ProviderBuilder::new().connect_http(rpc_url);
+        if let Ok(owner_addr) = ILMSRMarket::new(market_addr, &provider).owner().call().await {
+            return Some(owner_addr);
+        }
+    }
+    None
+}
+
+/// Resolve an `LMSRMarket` directly (`PRIVATE_KEY` owner) or via `UMAResolverAdapter::adminResolve`
+/// when ownership was transferred to the UMA resolver adapter.
 pub async fn resolve_market_onchain(market_address: &str, outcome: bool) -> Result<String, String> {
     let market_addr: Address = market_address
         .trim()
         .parse()
         .map_err(|e| format!("Invalid market address {market_address}: {e}"))?;
+    let uma_adapter: Option<Address> = std::env::var("UMA_ADAPTER_ADDRESS")
+        .ok()
+        .and_then(|s| s.trim().parse().ok());
+
+    if let Some(adapter_addr) = uma_adapter
+        && read_contract_owner(market_addr).await == Some(adapter_addr)
+    {
+        let calldata = IUMAAdapter::adminResolveCall {
+            market: market_addr,
+            outcome,
+        }
+        .abi_encode();
+        return send_admin_tx(adapter_addr, Bytes::from(calldata), "UMA adminResolve").await;
+    }
+
     let calldata = ILMSRMarket::resolveCall { _outcome: outcome }.abi_encode();
-    send_admin_tx(market_addr, Bytes::from(calldata), "LMSR resolve").await
+    match send_admin_tx(market_addr, Bytes::from(calldata), "LMSR resolve").await {
+        Ok(tx) => Ok(tx),
+        Err(err) if err.contains("Not owner") => {
+            if let Some(adapter_addr) = uma_adapter {
+                let adapter_call = IUMAAdapter::adminResolveCall {
+                    market: market_addr,
+                    outcome,
+                }
+                .abi_encode();
+                send_admin_tx(adapter_addr, Bytes::from(adapter_call), "UMA adminResolve").await
+            } else {
+                Err(err)
+            }
+        }
+        Err(err) => Err(err),
+    }
 }
 
 /// Treasury USDC transfer routed through `MEMO_CONTRACT` (used as fallback when Circle faucet returns 429).
