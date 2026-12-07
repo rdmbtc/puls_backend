@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -268,12 +268,15 @@ pub struct AppState {
     pub allowance_cache: TtlCache,
     pub balance_cache: TtlCache,
     pub rpc_cache: TtlCache,
+    pub portfolio_cache: TtlCache,
+    pub market_comments_cache: TtlCache,
     pub insight_cache: TtlCache,
     pub leaderboard_cache: TtlCache,
     pub jwks_cache: RwLock<Option<JwksCacheEntry>>,
     pub circle_breaker: CircuitBreaker,
     pub llm_providers: Vec<LlmProvider>,
     pub llm_heavy_providers: Vec<LlmProvider>,
+    pub llm_rr: AtomicUsize,
     pub llm_cooldowns: RwLock<HashMap<String, i64>>,
     pub metrics: RwLock<AgentMetrics>,
     pub topups_today_usdc: Mutex<(String, f64)>,
@@ -360,12 +363,15 @@ impl AppState {
             allowance_cache: TtlCache::new(Duration::from_secs(20), 2000),
             balance_cache: TtlCache::new(Duration::from_secs(10), 500),
             rpc_cache: TtlCache::new(Duration::from_secs(15), 500),
+            portfolio_cache: TtlCache::new(Duration::from_secs(12), 500),
+            market_comments_cache: TtlCache::new(Duration::from_secs(90), 20),
             insight_cache: TtlCache::new(Duration::from_secs(30), 100),
             leaderboard_cache: TtlCache::new(Duration::from_secs(30), 50),
             jwks_cache: RwLock::new(None),
             circle_breaker: CircuitBreaker::new(),
             llm_providers,
             llm_heavy_providers,
+            llm_rr: AtomicUsize::new(0),
             llm_cooldowns: RwLock::new(HashMap::new()),
             metrics: RwLock::new(AgentMetrics::default()),
             topups_today_usdc: Mutex::new((utc_day_key(), 0.0)),
@@ -426,33 +432,72 @@ impl AppState {
             .unwrap_or_default()
     }
 
-    /// Multi-provider LLM completion with cooldown failover across configured providers.
+    /// Multi-provider LLM completion with per-key round-robin & cooldown failover.
     pub async fn llm_complete(
         &self,
         messages: &[Value],
         prefer_heavy: bool,
     ) -> Result<String, String> {
-        let mut candidates: Vec<&LlmProvider> = Vec::new();
-        if prefer_heavy {
-            candidates.extend(self.llm_heavy_providers.iter());
-            candidates.extend(self.llm_providers.iter());
+        let mut primary: Vec<&LlmProvider> = Vec::new();
+        let mut fallback: Vec<&LlmProvider> = Vec::new();
+        let source_lists = if prefer_heavy {
+            [&self.llm_heavy_providers, &self.llm_providers]
         } else {
-            candidates.extend(self.llm_providers.iter());
-            candidates.extend(self.llm_heavy_providers.iter());
+            [&self.llm_providers, &self.llm_heavy_providers]
+        };
+
+        // Partition fast Otari/primary providers vs legacy fallbacks so Otari keys
+        // rotate fairly via AtomicUsize while always remaining ahead of fallbacks.
+        for prov in source_lists[0] {
+            if prov.url.contains("api.otari.ai") {
+                primary.push(prov);
+            } else {
+                fallback.push(prov);
+            }
         }
+        for prov in source_lists[1] {
+            if prov.url.contains("api.otari.ai") {
+                if !primary
+                    .iter()
+                    .any(|p| p.key == prov.key && p.model == prov.model)
+                {
+                    primary.push(prov);
+                }
+            } else if !fallback
+                .iter()
+                .any(|p| p.key == prov.key && p.model == prov.model && p.url == prov.url)
+            {
+                fallback.push(prov);
+            }
+        }
+
+        let mut candidates: Vec<&LlmProvider> = Vec::with_capacity(primary.len() + fallback.len());
+        if !primary.is_empty() {
+            let offset = self.llm_rr.fetch_add(1, Ordering::Relaxed) % primary.len();
+            candidates.extend_from_slice(&primary[offset..]);
+            candidates.extend_from_slice(&primary[..offset]);
+        }
+        candidates.extend(fallback);
+
         if candidates.is_empty() {
-            return Err("No AI LLM providers configured (set AGENT_LLM_URL / AGENT_LLM_KEY / AGENT_LLM_MODEL)".to_string());
+            return Err("No AI LLM providers configured (set OTARI_API_KEYS or AGENT_LLM_URL / AGENT_LLM_KEY / AGENT_LLM_MODEL)".to_string());
         }
 
         let now = epoch_ms();
         let mut last_err = "LLM request failed".to_string();
 
         for prov in candidates {
+            let cd_key = format!(
+                "{}::{}::{}",
+                prov.url,
+                prov.model,
+                &prov.key[..prov.key.len().min(20)]
+            );
             let on_cooldown = self
                 .llm_cooldowns
                 .read()
                 .expect("llm_cooldowns rwlock poisoned")
-                .get(&prov.url)
+                .get(&cd_key)
                 .is_some_and(|&until| until > now);
             if on_cooldown {
                 continue;
@@ -484,15 +529,19 @@ impl AppState {
                         body["systemInstruction"] =
                             json!({ "parts": [{ "text": sys_text.join("\n") }] });
                     }
-                    let url = if prov.url.contains("key=") {
-                        prov.url.clone()
+                    let mut endpoint = prov.url.trim_end_matches('/').to_string();
+                    if !endpoint.contains(":generateContent") {
+                        endpoint = format!("{endpoint}/models/{}:generateContent", prov.model);
+                    }
+                    let url = if endpoint.contains("key=") {
+                        endpoint
                     } else {
-                        let sep = if prov.url.contains('?') { '&' } else { '?' };
-                        format!("{}{sep}key={}", prov.url, prov.key)
+                        let sep = if endpoint.contains('?') { '&' } else { '?' };
+                        format!("{endpoint}{sep}key={}", prov.key)
                     };
                     self.http
                         .post(&url)
-                        .timeout(Duration::from_secs(25))
+                        .timeout(Duration::from_secs(15))
                         .json(&body)
                         .send()
                         .await
@@ -505,7 +554,7 @@ impl AppState {
                     });
                     self.http
                         .post(&prov.url)
-                        .timeout(Duration::from_secs(25))
+                        .timeout(Duration::from_secs(16))
                         .bearer_auth(&prov.key)
                         .json(&body)
                         .send()
@@ -549,19 +598,24 @@ impl AppState {
                     let status = r.status().as_u16();
                     let err_txt = r.text().await.unwrap_or_default();
                     last_err = format!("LLM HTTP {status}: {}", &err_txt[..err_txt.len().min(200)]);
-                    if status == 429 || status >= 500 {
-                        self.llm_cooldowns
-                            .write()
-                            .expect("llm_cooldowns rwlock poisoned")
-                            .insert(prov.url.clone(), epoch_ms() + 60_000);
-                    }
+                    let cd_ms = if status == 401 || status == 403 || status == 404 {
+                        180_000
+                    } else if status == 429 || status >= 500 {
+                        45_000
+                    } else {
+                        15_000
+                    };
+                    self.llm_cooldowns
+                        .write()
+                        .expect("llm_cooldowns rwlock poisoned")
+                        .insert(cd_key, epoch_ms() + cd_ms);
                 }
                 Err(e) => {
                     last_err = e.to_string();
                     self.llm_cooldowns
                         .write()
                         .expect("llm_cooldowns rwlock poisoned")
-                        .insert(prov.url.clone(), epoch_ms() + 30_000);
+                        .insert(cd_key, epoch_ms() + 30_000);
                 }
             }
         }
@@ -688,8 +742,75 @@ fn detect_circle_cli_session() -> bool {
         .unwrap_or(false)
 }
 
+fn parse_otari_key_list(raw: &str) -> Vec<String> {
+    let mut keys = Vec::new();
+    for part in raw.split([',', '\n', ' ', ';']) {
+        let trimmed = part.trim();
+        if !trimmed.is_empty() && !keys.contains(&trimmed.to_string()) {
+            keys.push(trimmed.to_string());
+        }
+    }
+    keys
+}
+
+fn build_otari_providers(is_heavy: bool) -> Vec<LlmProvider> {
+    let mut keys = Vec::new();
+    if let Ok(multi) = std::env::var("OTARI_API_KEYS") {
+        for k in parse_otari_key_list(&multi) {
+            if !keys.contains(&k) {
+                keys.push(k);
+            }
+        }
+    }
+    for idx in 1..=20 {
+        let var_name = if idx == 1 {
+            "OTARI_API_KEY".to_string()
+        } else {
+            format!("OTARI_API_KEY_{idx}")
+        };
+        if let Ok(k) = std::env::var(&var_name) {
+            let trimmed = k.trim();
+            if !trimmed.is_empty() && !keys.contains(&trimmed.to_string()) {
+                keys.push(trimmed.to_string());
+            }
+        }
+    }
+    if keys.is_empty() {
+        return Vec::new();
+    }
+    let url = std::env::var("OTARI_URL")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "https://api.otari.ai/api/v1/chat/completions".to_string());
+    let model = if is_heavy {
+        std::env::var("OTARI_HEAVY_MODEL")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                std::env::var("OTARI_MODEL")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+            })
+            .unwrap_or_else(|| "deepseek/deepseek-v4.1-flash-1017".to_string())
+    } else {
+        std::env::var("OTARI_MODEL")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "deepseek/deepseek-v4.1-flash-1017-fast".to_string())
+    };
+    keys.into_iter()
+        .map(|key| LlmProvider {
+            url: url.clone(),
+            key,
+            model: model.clone(),
+            format: "openai".to_string(),
+        })
+        .collect()
+}
+
 fn build_llm_providers(base: &str, model_base: &str) -> Vec<LlmProvider> {
-    let mut list = Vec::new();
+    let mut list = build_otari_providers(base == "AGENT_HEAVY");
     for idx in 1..=100 {
         let sfx = if idx == 1 {
             String::new()
@@ -778,4 +899,15 @@ pub fn epoch_ms() -> i64 {
 
 fn utc_day_key() -> String {
     chrono::Utc::now().format("%Y-%m-%d").to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn otari_key_list_splits_dedupes_and_trims() {
+        let parsed = parse_otari_key_list(" k1, k2 ; k1 \n k3 ");
+        assert_eq!(parsed, vec!["k1", "k2", "k3"]);
+    }
 }

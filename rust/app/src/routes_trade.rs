@@ -618,7 +618,13 @@ async fn get_market_activity_agg(
         }
     }
 
-    if let Some(pool) = state.pg.as_ref()
+    if let Some(hit) = state.market_comments_cache.get("market_counts").await
+        && let Some(obj) = hit.as_object()
+    {
+        for (tid, cnt) in obj {
+            cmap.insert(tid.clone(), cnt.as_u64().unwrap_or(0) as usize);
+        }
+    } else if let Some(pool) = state.pg.as_ref()
         && let Ok(rows) = sqlx::query_as::<_, (String, i64)>(
             "SELECT target_id, COUNT(*) FROM comments WHERE target_type = 'market' GROUP BY target_id",
         )
@@ -628,6 +634,14 @@ async fn get_market_activity_agg(
         for (tid, cnt) in rows {
             cmap.insert(tid, cnt as usize);
         }
+        let ser: serde_json::Map<String, Value> = cmap
+            .iter()
+            .map(|(k, c)| (k.clone(), Value::from(*c)))
+            .collect();
+        state
+            .market_comments_cache
+            .set("market_counts".to_string(), Value::Object(ser))
+            .await;
     }
 
     let final_t: HashMap<String, (usize, usize, f64)> = tmap
@@ -1576,7 +1590,7 @@ async fn market_resolve(
     }
 }
 
-async fn save_trade_row(state: &AppState, user_id: &str, trade: Value) -> Option<Value> {
+pub(crate) async fn save_trade_row(state: &AppState, user_id: &str, trade: Value) -> Option<Value> {
     if let Some(pool) = state.pg.as_ref() {
         let tx_id = trade.get("tx_id").and_then(Value::as_str).unwrap_or("");
         let side = trade.get("side").and_then(Value::as_str).unwrap_or("");
@@ -1616,6 +1630,9 @@ async fn save_trade_row(state: &AppState, user_id: &str, trade: Value) -> Option
         .await
         {
             let json_row = crate::db::pg_row_to_json(&row);
+            let base_uid = user_id.strip_prefix("agent_").unwrap_or(user_id);
+            state.portfolio_cache.invalidate(base_uid).await;
+            state.portfolio_cache.invalidate(user_id).await;
             state.emit_event(events::TRADE_CREATED, json_row.clone());
             if st == "COMPLETE" {
                 state.emit_event(events::TRADE_COMPLETE, json_row.clone());
@@ -1674,7 +1691,13 @@ async fn trade_buy(
         );
     }
 
-    let Some(wid) = circle::get_wallet_id(&state, &user.user_id).await else {
+    let is_agent_buy = json_str(&body, "owner").as_deref() == Some("agent");
+    let wallet_owner = if is_agent_buy {
+        format!("agent_{}", user.user_id)
+    } else {
+        user.user_id.clone()
+    };
+    let Some(wid) = circle::get_wallet_id(&state, &wallet_owner).await else {
         return json_response(StatusCode::BAD_REQUEST, &json!({ "error": "No wallet" }));
     };
     let ca = match arc::get_or_deploy_market(&state, &slug, deadline).await {
@@ -1715,6 +1738,10 @@ async fn trade_buy(
                             .pointer("/data/transaction/state")
                             .and_then(Value::as_str);
                         if matches!(s, Some("COMPLETE" | "CONFIRMED")) {
+                            state
+                                .allowance_cache
+                                .invalidate(&format!("{}:{}", info.address.to_lowercase(), ca.to_lowercase()))
+                                .await;
                             break;
                         }
                         if matches!(s, Some("FAILED" | "DENIED" | "CANCELLED")) {
@@ -1747,7 +1774,7 @@ async fn trade_buy(
     let ep = clamp_price(body.get("entryPrice"));
     save_trade_row(
         &state,
-        &user.user_id,
+        &wallet_owner,
         json!({
             "tx_id": tx_id,
             "side": side,
@@ -1783,12 +1810,14 @@ async fn trade_sell(
         return json_response(st, &err);
     }
 
-    let side = json_str(&body, "side").unwrap_or_default();
+    let side = json_str(&body, "side")
+        .map(|s| s.to_ascii_uppercase())
+        .unwrap_or_default();
     let shares = json_f64(&body, "shares").unwrap_or(0.0);
-    if side.is_empty() || shares <= 0.0 {
+    if (side != "YES" && side != "NO") || !shares.is_finite() || shares <= 0.0 {
         return json_response(
             StatusCode::BAD_REQUEST,
-            &json!({ "error": "Missing fields" }),
+            &json!({ "error": "Missing or invalid fields (side YES/NO and positive shares required)" }),
         );
     }
     let is_agent_pos = json_str(&body, "owner").as_deref() == Some("agent");
@@ -1803,6 +1832,7 @@ async fn trade_sell(
             &json!({ "error": if is_agent_pos { "No agent wallet" } else { "No wallet" } }),
         );
     };
+    let wallet_info = circle::get_wallet_info(&state, &wid).await;
 
     let ca = json_str(&body, "contractAddress")
         .filter(|c| c.starts_with("0x") && c.len() == 42)
@@ -1818,8 +1848,90 @@ async fn trade_sell(
         );
     };
 
-    let micro = ((shares * 1_000_000.0).round() as u128).to_string();
-    let fn_sig = if side == "YES" {
+    // Free on-chain pre-flight check before hitting Circle (prevents silent ESTIMATION_ERROR FAILED txs)
+    let now_sec = (epoch_ms() / 1000) as u64;
+    if let Ok(minfo) = arc::get_market_info_cached(&state, &contract_address).await {
+        if minfo.resolved {
+            return json_response(
+                StatusCode::BAD_REQUEST,
+                &json!({ "error": "Market is already resolved — please use Claim Winnings instead." }),
+            );
+        }
+        if minfo.deadline > 0 && minfo.deadline <= now_sec {
+            return json_response(
+                StatusCode::BAD_REQUEST,
+                &json!({ "error": "This market passed its deadline and is closed for trading while awaiting resolution." }),
+            );
+        }
+    }
+
+    let is_yes = side == "YES";
+    let mut micro = (shares * 1_000_000.0).round() as u128;
+    if micro == 0 {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            &json!({ "error": "Shares amount too small to sell." }),
+        );
+    }
+
+    if !wallet_info.address.is_empty()
+        && let Ok(pos) = arc::get_user_position(&state, &contract_address, &wallet_info.address).await
+    {
+        if pos.claimed {
+            return json_response(
+                StatusCode::BAD_REQUEST,
+                &json!({ "error": "Position already claimed." }),
+            );
+        }
+        let held = if is_yes { pos.yes_shares } else { pos.no_shares };
+        if held == 0 {
+            return json_response(
+                StatusCode::BAD_REQUEST,
+                &json!({
+                    "error": if is_agent_pos {
+                        format!("Agent wallet holds 0 {side} shares on this market.")
+                    } else {
+                        format!("You hold 0 {side} shares on this market.")
+                    }
+                }),
+            );
+        }
+        if micro > held {
+            // Clamp minor decimal/MAX rounding drift (<= 0.002 shares) to exact held balance
+            if micro - held <= 2_000 {
+                micro = held;
+            } else {
+                return json_response(
+                    StatusCode::BAD_REQUEST,
+                    &json!({
+                        "error": format!(
+                            "Requested {:.6} shares exceeds your on-chain balance ({:.6} {side}).",
+                            shares,
+                            (held as f64) / 1_000_000.0
+                        )
+                    }),
+                );
+            }
+        }
+    }
+
+    match arc::quote_sell_usdc(&state, &contract_address, is_yes, micro).await {
+        Ok(Some(0)) => {
+            return json_response(
+                StatusCode::BAD_REQUEST,
+                &json!({ "error": "Sell amount too small (estimated payout < $0.000001). Increase shares to sell." }),
+            );
+        }
+        Err(reason) if reason.to_lowercase().contains("revert") || reason.to_lowercase().contains("closed") || reason.to_lowercase().contains("insufficient") => {
+            return json_response(
+                StatusCode::BAD_REQUEST,
+                &json!({ "error": format!("Cannot sell on-chain right now: {reason}") }),
+            );
+        }
+        _ => {}
+    }
+
+    let fn_sig = if is_yes {
         "sellYes(uint256)"
     } else {
         "sellNo(uint256)"
@@ -1829,7 +1941,7 @@ async fn trade_sell(
         &wid,
         &contract_address,
         fn_sig,
-        vec![json!(micro)],
+        vec![json!(micro.to_string())],
     )
     .await
     {
@@ -1838,13 +1950,19 @@ async fn trade_sell(
     };
 
     let ep = clamp_price(body.get("entryPrice"));
+    let sold_shares = (micro as f64) / 1_000_000.0;
+    let trade_owner_uid = if is_agent_pos {
+        &wallet_owner
+    } else {
+        &user.user_id
+    };
     save_trade_row(
         &state,
-        &user.user_id,
+        trade_owner_uid,
         json!({
             "tx_id": tx_id,
             "side": side,
-            "usdc_amount": -(shares * ep),
+            "usdc_amount": -(sold_shares * ep),
             "entry_price": ep,
             "question": json_str(&body, "question").unwrap_or_else(|| "Prediction Market".to_string()),
             "market_id": contract_address,
@@ -1852,10 +1970,11 @@ async fn trade_sell(
         }),
     )
     .await;
+    state.balance_cache.invalidate(&wallet_info.address).await;
 
     json_response(
         StatusCode::OK,
-        &json!({ "txId": tx_id, "state": tx_state, "side": side }),
+        &json!({ "txId": tx_id, "state": tx_state, "side": side, "sharesSold": sold_shares }),
     )
 }
 
@@ -2121,6 +2240,14 @@ async fn trade_status(
                 .pointer("/data/transaction/txHash")
                 .and_then(Value::as_str)
                 .map(str::to_string);
+            let error_reason = res
+                .pointer("/data/transaction/errorReason")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let error_details = res
+                .pointer("/data/transaction/errorDetails")
+                .and_then(Value::as_str)
+                .map(str::to_string);
             if st != "INITIATED"
                 && let Some(pool) = state.pg.as_ref()
             {
@@ -2132,6 +2259,9 @@ async fn trade_status(
                 .bind(tx_id)
                 .execute(pool)
                 .await;
+                if matches!(st, "COMPLETE" | "FAILED" | "DENIED" | "CANCELLED") {
+                    state.portfolio_cache.clear_if_over(0).await;
+                }
             }
             json_response(
                 StatusCode::OK,
@@ -2139,6 +2269,8 @@ async fn trade_status(
                     "txId": res.pointer("/data/id").and_then(Value::as_str).unwrap_or(tx_id),
                     "state": st,
                     "txHash": tx_hash,
+                    "errorReason": error_reason,
+                    "errorDetails": error_details,
                 }),
             )
         }
@@ -2609,21 +2741,35 @@ async fn portfolio_get(
     let uid = user.user_id;
     let agent_uid = format!("agent_{uid}");
 
-    let user_addr = if uid.starts_with("0x") || uid.starts_with("eth_0x") {
-        Some(uid.trim_start_matches("eth_").to_string())
-    } else if let Some(wid) = circle::get_wallet_id(&state, &uid).await {
-        let info = circle::get_wallet_info(&state, &wid).await;
-        (!info.address.is_empty()).then_some(info.address)
-    } else {
-        None
-    };
+    if let Some(hit) = state.portfolio_cache.get(&uid).await {
+        return json_response(StatusCode::OK, &hit);
+    }
 
-    let agent_addr = if let Some(wid) = circle::get_wallet_id(&state, &agent_uid).await {
-        let info = circle::get_wallet_info(&state, &wid).await;
-        (!info.address.is_empty()).then_some(info.address)
-    } else {
-        None
-    };
+    // Resolve user & agent wallet addresses concurrently
+    let uid_cloned = uid.clone();
+    let agent_uid_cloned = agent_uid.clone();
+    let st_u = Arc::clone(&state);
+    let st_a = Arc::clone(&state);
+    let (user_addr, agent_addr) = tokio::join!(
+        async move {
+            if uid_cloned.starts_with("0x") || uid_cloned.starts_with("eth_0x") {
+                Some(uid_cloned.trim_start_matches("eth_").to_string())
+            } else if let Some(wid) = circle::get_wallet_id(&st_u, &uid_cloned).await {
+                let info = circle::get_wallet_info(&st_u, &wid).await;
+                (!info.address.is_empty()).then_some(info.address)
+            } else {
+                None
+            }
+        },
+        async move {
+            if let Some(wid) = circle::get_wallet_id(&st_a, &agent_uid_cloned).await {
+                let info = circle::get_wallet_info(&st_a, &wid).await;
+                (!info.address.is_empty()).then_some(info.address)
+            } else {
+                None
+            }
+        }
+    );
 
     let mut scan_addrs = Vec::new();
     if let Some(a) = &user_addr {
@@ -2636,7 +2782,7 @@ async fn portfolio_get(
     let mut rows: Vec<Value> = Vec::new();
     if let Some(pool) = state.pg.as_ref()
         && let Ok(pg_rows) = sqlx::query(
-            "SELECT id::text, user_id, market_id, side, usdc_amount::float8, state, question, entry_price::float8, tx_hash, created_at \
+            "SELECT id::text, user_id, market_id, side, usdc_amount::float8, state, question, entry_price::float8, tx_id, tx_hash, created_at \
              FROM trades WHERE user_id IN ($1, $2) ORDER BY created_at DESC LIMIT 3000",
         )
         .bind(&uid)
@@ -2645,6 +2791,67 @@ async fn portfolio_get(
         .await
     {
         rows = pg_rows.iter().map(crate::db::pg_row_to_json).collect();
+    }
+
+    // Sync up to 6 newest pending Circle transactions concurrently so this load reflects confirmed state
+    let mut pending_sync_set = tokio::task::JoinSet::new();
+    let mut synced_candidates = 0usize;
+    for (idx, r) in rows.iter().enumerate() {
+        let st_str = r
+            .get("state")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_ascii_uppercase();
+        if matches!(
+            st_str.as_str(),
+            "COMPLETE" | "FAILED" | "CANCELLED" | "DENIED"
+        ) {
+            continue;
+        }
+        let Some(tx_id) = json_str(r, "tx_id") else {
+            continue;
+        };
+        if tx_id.starts_with("ext_") || tx_id.starts_with("0x") {
+            continue;
+        }
+        let st_c = Arc::clone(&state);
+        pending_sync_set.spawn(async move {
+            let res = circle::get_transaction(&st_c, &tx_id).await.ok()?;
+            let new_st = res
+                .pointer("/data/transaction/state")
+                .and_then(Value::as_str)
+                .map(str::to_string)?;
+            let new_hash = res
+                .pointer("/data/transaction/txHash")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            Some((idx, tx_id, new_st, new_hash))
+        });
+        synced_candidates += 1;
+        if synced_candidates >= 6 {
+            break;
+        }
+    }
+    while let Some(Ok(Some((idx, tx_id, new_st, new_hash)))) = pending_sync_set.join_next().await {
+        if let Some(obj) = rows.get_mut(idx).and_then(Value::as_object_mut) {
+            let old_st = obj.get("state").and_then(Value::as_str).unwrap_or("");
+            if new_st != old_st {
+                obj.insert("state".into(), Value::String(new_st.clone()));
+                if let Some(ref h) = new_hash {
+                    obj.insert("tx_hash".into(), Value::String(h.clone()));
+                }
+                if let Some(pool) = state.pg.as_ref() {
+                    let _ = sqlx::query(
+                        "UPDATE trades SET state = $1, tx_hash = COALESCE($2, tx_hash) WHERE tx_id = $3",
+                    )
+                    .bind(&new_st)
+                    .bind(new_hash.as_deref())
+                    .bind(&tx_id)
+                    .execute(pool)
+                    .await;
+                }
+            }
+        }
     }
 
     let mut unique_markets = Vec::new();
@@ -2658,30 +2865,87 @@ async fn portfolio_get(
         }
     }
 
+    // Batch ALL getMarketInfo() + getUserPosition() calls concurrently across JSON-RPC batches (<1s for 200+ markets!)
+    let mut pos_pairs = Vec::with_capacity(unique_markets.len() * scan_addrs.len().max(1));
+    for m in &unique_markets {
+        for (_, addr) in &scan_addrs {
+            pos_pairs.push((m.clone(), addr.clone()));
+        }
+    }
+    let (info_map, pos_map) = tokio::join!(
+        arc::batch_get_market_info(&state, &unique_markets),
+        arc::batch_get_user_positions(&state, &pos_pairs),
+    );
+
+    let now_sec = (epoch_ms() / 1000) as u64;
     let mut positions = Vec::new();
+
     for m in unique_markets {
-        let market_info = arc::get_market_info_cached(&state, &m).await.ok();
-        let slug = state
-            .puls_cache
-            .market_by_contract(&m)
-            .and_then(|c| json_str(&c, "slug"))
+        let m_low = m.to_lowercase();
+        let market_info = info_map.get(&m_low);
+        let cached_mkt = state.puls_cache.market_by_contract(&m);
+        let slug = cached_mkt
+            .as_ref()
+            .and_then(|c| json_str(c, "slug"))
+            .or_else(|| market_info.map(|i| i.slug.clone()).filter(|s| !s.is_empty()))
             .unwrap_or_default();
         let completed: Vec<&Value> = rows
             .iter()
             .filter(|r| {
                 r.get("state").and_then(Value::as_str) == Some("COMPLETE")
-                    && r.get("market_id").and_then(Value::as_str) == Some(m.as_str())
+                    && r.get("market_id")
+                        .and_then(Value::as_str)
+                        .is_some_and(|mid| mid.eq_ignore_ascii_case(&m))
             })
             .collect();
-        let question = completed
-            .first()
+        let question = rows
+            .iter()
+            .find(|r| {
+                r.get("market_id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|mid| mid.eq_ignore_ascii_case(&m))
+            })
             .and_then(|r| json_str(r, "question"))
             .unwrap_or_else(|| "Prediction Market".to_string());
-        let resolved = market_info.as_ref().is_some_and(|i| i.resolved);
-        let outcome = market_info.as_ref().map(|i| i.outcome);
+        let resolved = market_info.map(|i| i.resolved).unwrap_or_else(|| {
+            cached_mkt
+                .as_ref()
+                .and_then(|c| c.get("resolved").and_then(Value::as_bool))
+                .unwrap_or(false)
+        });
+        let outcome = market_info.map(|i| i.outcome);
+        let deadline = market_info
+            .map(|i| i.deadline)
+            .filter(|&d| d > 0)
+            .or_else(|| {
+                cached_mkt
+                    .as_ref()
+                    .and_then(|c| c.get("deadline"))
+                    .and_then(|v| {
+                        v.as_u64()
+                            .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                    })
+            })
+            .unwrap_or(0);
+        let is_expired = !resolved && deadline > 0 && deadline <= now_sec;
+
+        let yes_cost: f64 = completed
+            .iter()
+            .filter(|r| r.get("side").and_then(Value::as_str) == Some("YES"))
+            .filter_map(|r| json_f64(r, "usdc_amount"))
+            .sum();
+        let no_cost: f64 = completed
+            .iter()
+            .filter(|r| r.get("side").and_then(Value::as_str) == Some("NO"))
+            .filter_map(|r| json_f64(r, "usdc_amount"))
+            .sum();
+
+        let mut market_holders = Vec::new();
+        let mut total_yes = 0.0_f64;
+        let mut total_no = 0.0_f64;
 
         for (owner, addr) in &scan_addrs {
-            let Ok(pos) = arc::get_user_position(&state, &m, addr).await else {
+            let Some(pos) = pos_map.get(&(m_low.clone(), addr.to_lowercase())) else {
                 continue;
             };
             if pos.claimed {
@@ -2689,48 +2953,142 @@ async fn portfolio_get(
             }
             let ys = (pos.yes_shares as f64) / 1e6;
             let ns = (pos.no_shares as f64) / 1e6;
-            let owner_suffix = if *owner == "agent" { "-AGENT" } else { "" };
+            if ys > 0.0001 || ns > 0.0001 {
+                total_yes += if ys > 0.0001 { ys } else { 0.0 };
+                total_no += if ns > 0.0001 { ns } else { 0.0 };
+                market_holders.push((*owner, addr.clone(), ys, ns));
+            }
+        }
+
+        let yes_entry = if yes_cost > 0.0 && total_yes > 0.0001 {
+            (yes_cost / total_yes).clamp(0.01, 0.99)
+        } else {
+            completed
+                .iter()
+                .find(|r| r.get("side").and_then(Value::as_str) == Some("YES"))
+                .and_then(|r| json_f64(r, "entry_price"))
+                .filter(|p| *p > 0.0 && *p < 1.0)
+                .unwrap_or(0.5)
+        };
+        let no_entry = if no_cost > 0.0 && total_no > 0.0001 {
+            (no_cost / total_no).clamp(0.01, 0.99)
+        } else {
+            completed
+                .iter()
+                .find(|r| r.get("side").and_then(Value::as_str) == Some("NO"))
+                .and_then(|r| json_f64(r, "entry_price"))
+                .filter(|p| *p > 0.0 && *p < 1.0)
+                .unwrap_or(0.5)
+        };
+
+        for (owner, addr, ys, ns) in market_holders {
+            let owner_suffix = if owner == "agent" { "-AGENT" } else { "" };
             if ys > 0.0001 {
+                let first_yes = completed
+                    .iter()
+                    .find(|r| r.get("side").and_then(Value::as_str) == Some("YES"));
                 positions.push(json!({
                     "id": format!("{uid}-{m}-YES{owner_suffix}"),
                     "side": "YES",
                     "owner": owner,
                     "holderAddress": addr,
-                    "usdcAmount": ys * 0.5,
-                    "entryPrice": 0.5,
+                    "usdcAmount": ys * yes_entry,
+                    "entryPrice": yes_entry,
                     "shares": ys,
                     "question": question,
                     "slug": slug,
                     "marketId": m,
                     "contractAddress": m,
+                    "deadline": deadline,
+                    "isExpired": is_expired,
+                    "sellable": !resolved && !is_expired,
                     "state": "COMPLETE",
                     "claimed": false,
                     "resolved": resolved,
                     "outcome": outcome,
                     "isEstimate": false,
+                    "txHash": first_yes.and_then(|r| json_str(r, "tx_hash")),
+                    "timestamp": first_yes.and_then(|r| r.get("created_at").cloned()),
                 }));
             }
             if ns > 0.0001 {
+                let first_no = completed
+                    .iter()
+                    .find(|r| r.get("side").and_then(Value::as_str) == Some("NO"));
                 positions.push(json!({
                     "id": format!("{uid}-{m}-NO{owner_suffix}"),
                     "side": "NO",
                     "owner": owner,
                     "holderAddress": addr,
-                    "usdcAmount": ns * 0.5,
-                    "entryPrice": 0.5,
+                    "usdcAmount": ns * no_entry,
+                    "entryPrice": no_entry,
                     "shares": ns,
                     "question": question,
                     "slug": slug,
                     "marketId": m,
                     "contractAddress": m,
+                    "deadline": deadline,
+                    "isExpired": is_expired,
+                    "sellable": !resolved && !is_expired,
                     "state": "COMPLETE",
                     "claimed": false,
                     "resolved": resolved,
                     "outcome": outcome,
                     "isEstimate": false,
+                    "txHash": first_no.and_then(|r| json_str(r, "tx_hash")),
+                    "timestamp": first_no.and_then(|r| r.get("created_at").cloned()),
                 }));
             }
         }
+    }
+
+    // Include recent in-flight pending trades from the last 24h so newly placed buys/sells show immediately
+    let cutoff_ms = epoch_ms() - 86_400_000;
+    for r in &rows {
+        let st_str = r
+            .get("state")
+            .and_then(Value::as_str)
+            .unwrap_or("INITIATED")
+            .to_ascii_uppercase();
+        if matches!(
+            st_str.as_str(),
+            "COMPLETE" | "FAILED" | "CANCELLED" | "DENIED"
+        ) {
+            continue;
+        }
+        let created_ok = r
+            .get("created_at")
+            .and_then(Value::as_str)
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .is_none_or(|dt| dt.timestamp_millis() >= cutoff_ms);
+        if !created_ok {
+            continue;
+        }
+        let amt = json_f64(r, "usdc_amount").unwrap_or(0.0);
+        let ep = json_f64(r, "entry_price").unwrap_or(0.5).max(0.01);
+        let mid = json_str(r, "market_id").unwrap_or_default();
+        let owner = if json_str(r, "user_id").is_some_and(|u| u.starts_with("agent_")) {
+            "agent"
+        } else {
+            "user"
+        };
+        positions.push(json!({
+            "id": json_str(r, "id").unwrap_or_default(),
+            "side": json_str(r, "side").unwrap_or_else(|| "YES".into()),
+            "owner": owner,
+            "usdcAmount": amt.abs(),
+            "entryPrice": ep,
+            "shares": amt.abs() / ep,
+            "question": json_str(r, "question").unwrap_or_else(|| "Prediction Market".into()),
+            "marketId": mid,
+            "contractAddress": mid,
+            "state": st_str,
+            "txHash": json_str(r, "tx_hash"),
+            "timestamp": r.get("created_at").cloned(),
+            "claimed": false,
+            "resolved": false,
+            "sellable": false,
+        }));
     }
 
     let total_spent: f64 = positions
@@ -2738,10 +3096,9 @@ async fn portfolio_get(
         .filter(|p| p.get("state").and_then(Value::as_str) == Some("COMPLETE"))
         .filter_map(|p| p.get("usdcAmount").and_then(Value::as_f64))
         .sum();
-    json_response(
-        StatusCode::OK,
-        &json!({ "positions": positions, "totalSpent": format!("{total_spent:.2}") }),
-    )
+    let payload = json!({ "positions": positions, "totalSpent": format!("{total_spent:.2}") });
+    state.portfolio_cache.set(uid, payload.clone()).await;
+    json_response(StatusCode::OK, &payload)
 }
 
 async fn stats_get(Extension(state): Extension<Arc<AppState>>) -> Response {

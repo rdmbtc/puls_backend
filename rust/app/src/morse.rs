@@ -407,16 +407,19 @@ async fn process_job(
     .await?;
 
     let anchor = if input.anchor_onchain {
-        Some(
-            arc::anchor_walrus_proof_onchain(
-                input.market_id,
-                &sha256_hash,
-                &morse_out.entry_id,
-                &morse_out.walrus_blob_id,
-                input.proof_type,
-            )
-            .await?,
+        match arc::anchor_walrus_proof_onchain(
+            input.market_id,
+            &sha256_hash,
+            &morse_out.entry_id,
+            &morse_out.walrus_blob_id,
+            input.proof_type,
         )
+        .await
+        {
+            Ok(a) => Some(a),
+            Err(e) if e.contains("0xa0094ce3") || e.contains("AlreadyAnchored") => None,
+            Err(e) => return Err(e),
+        }
     } else {
         None
     };

@@ -425,6 +425,11 @@ impl TtlCache {
         }
     }
 
+    pub async fn invalidate(&self, key: &str) {
+        let mut g = self.entries.write().await;
+        g.remove(key);
+    }
+
     /// Deduplicate concurrent upstream fetches for identical cache keys (e.g. `getMarketInfoCached`).
     pub async fn get_or_fetch<F, Fut>(&self, key: &str, fetcher: F) -> Result<Value, String>
     where

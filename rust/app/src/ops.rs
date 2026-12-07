@@ -16,7 +16,7 @@ const CIRCLE_FAUCET_URL: &str = "https://api.circle.com/v1/faucet/drips";
 const ARC_FAUCET_BLOCKCHAIN: &str = "ARC-TESTNET";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum GammaResolution {
+pub(crate) enum GammaResolution {
     Resolvable(bool),
     Open,
     Gone,
@@ -25,7 +25,7 @@ enum GammaResolution {
 }
 
 impl GammaResolution {
-    fn label(&self) -> &'static str {
+    pub(crate) fn label(&self) -> &'static str {
         match self {
             Self::Resolvable(true) => "resolvable:YES",
             Self::Resolvable(false) => "resolvable:NO",
@@ -90,7 +90,7 @@ Ops Commands:
     );
 }
 
-fn parse_gamma_resolution(list: &Value) -> GammaResolution {
+pub(crate) fn parse_gamma_resolution(list: &Value) -> GammaResolution {
     let Some(arr) = list.as_array() else {
         return GammaResolution::Gone;
     };

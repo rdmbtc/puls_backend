@@ -47,6 +47,11 @@ sol! {
         );
         function buyYes(uint256 amount) external;
         function buyNo(uint256 amount) external;
+        function sellYes(uint256 shares) external;
+        function sellNo(uint256 shares) external;
+        function calcSellYesUsdc(uint256 shares) external view returns (uint256);
+        function calcSellNoUsdc(uint256 shares) external view returns (uint256);
+        function claim() external;
         function resolve(bool _outcome) external;
     }
 
@@ -387,6 +392,272 @@ pub async fn get_user_position(
         no_shares: out._noShares.to::<u128>(),
         claimed: out._claimed,
     })
+}
+
+/// Quote expected USDC payout for selling `shares_micro` on-chain (`calcSellYesUsdc` / `calcSellNoUsdc`).
+/// Returns `None` if the contract is a legacy `PulsMarket` without `calcSell*Usdc` view methods.
+pub async fn quote_sell_usdc(
+    state: &AppState,
+    contract_address: &str,
+    is_yes: bool,
+    shares_micro: u128,
+) -> Result<Option<u128>, String> {
+    let calldata = if is_yes {
+        ILMSRMarket::calcSellYesUsdcCall {
+            shares: U256::from(shares_micro),
+        }
+        .abi_encode()
+    } else {
+        ILMSRMarket::calcSellNoUsdcCall {
+            shares: U256::from(shares_micro),
+        }
+        .abi_encode()
+    };
+    let urls = rpc_urls();
+    let hex_data = format!("0x{}", hex::encode(&calldata));
+    let payload = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "eth_call",
+        "params": [{ "to": contract_address, "data": hex_data }, "latest"],
+    });
+    for url in urls {
+        let Ok(resp) = state
+            .http
+            .post(&url)
+            .timeout(Duration::from_secs(6))
+            .json(&payload)
+            .send()
+            .await
+        else {
+            continue;
+        };
+        if !resp.status().is_success() {
+            continue;
+        }
+        if let Ok(parsed) = resp.json::<Value>().await {
+            if let Some(err) = parsed.get("error") {
+                let msg = err
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("reverted")
+                    .to_string();
+                return Err(msg);
+            }
+            if let Some(res_hex) = parsed.get("result").and_then(Value::as_str)
+                && let Ok(bytes) = hex::decode(res_hex.strip_prefix("0x").unwrap_or(res_hex))
+                && let Ok(val) = ILMSRMarket::calcSellYesUsdcCall::abi_decode_returns(&bytes)
+            {
+                return Ok(Some(val.to::<u128>()));
+            }
+            return Ok(None);
+        }
+    }
+    Ok(None)
+}
+
+/// Execute many `eth_call`s concurrently via JSON-RPC batching (chunks of 60).
+pub async fn rpc_batch_eth_calls(
+    state: &AppState,
+    calls: &[(String, Vec<u8>)],
+) -> Vec<Option<Bytes>> {
+    if calls.is_empty() {
+        return Vec::new();
+    }
+    let mut results = vec![None; calls.len()];
+    let urls = rpc_urls();
+    let chunk_size = 60usize;
+    let mut join_set = tokio::task::JoinSet::new();
+
+    for (chunk_idx, chunk) in calls.chunks(chunk_size).enumerate() {
+        let base_idx = chunk_idx * chunk_size;
+        let payload: Vec<Value> = chunk
+            .iter()
+            .enumerate()
+            .map(|(i, (to, data))| {
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": base_idx + i,
+                    "method": "eth_call",
+                    "params": [{
+                        "to": to,
+                        "data": format!("0x{}", hex::encode(data)),
+                    }, "latest"]
+                })
+            })
+            .collect();
+        let http = state.http.clone();
+        let urls_cloned = urls.clone();
+        join_set.spawn(async move {
+            let mut decoded: Vec<(usize, Option<Bytes>)> = Vec::new();
+            for url in urls_cloned {
+                let Ok(resp) = http
+                    .post(&url)
+                    .timeout(Duration::from_secs(10))
+                    .json(&payload)
+                    .send()
+                    .await
+                else {
+                    continue;
+                };
+                if !resp.status().is_success() {
+                    continue;
+                }
+                if let Ok(Value::Array(arr)) = resp.json::<Value>().await {
+                    for item in arr {
+                        if let Some(id) = item.get("id").and_then(Value::as_u64)
+                            && item.get("error").is_none()
+                            && let Some(res_hex) = item.get("result").and_then(Value::as_str)
+                            && let Ok(raw) =
+                                hex::decode(res_hex.strip_prefix("0x").unwrap_or(res_hex))
+                        {
+                            decoded.push((id as usize, Some(Bytes::from(raw))));
+                        }
+                    }
+                    break;
+                }
+            }
+            decoded
+        });
+    }
+
+    while let Some(Ok(chunk_res)) = join_set.join_next().await {
+        for (idx, bytes_opt) in chunk_res {
+            if idx < results.len() {
+                results[idx] = bytes_opt;
+            }
+        }
+    }
+    results
+}
+
+/// Batch-fetch `getMarketInfo()` across many contracts using cache + parallel JSON-RPC batches.
+pub async fn batch_get_market_info(
+    state: &AppState,
+    contracts: &[String],
+) -> std::collections::HashMap<String, MarketOnChainInfo> {
+    let mut out = std::collections::HashMap::new();
+    let mut missing = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    for c in contracts {
+        let low = c.trim().to_lowercase();
+        if !low.starts_with("0x") || low.len() != 42 || !seen.insert(low.clone()) {
+            continue;
+        }
+        if let Some(val) = state.market_info_cache.get(&low).await {
+            out.insert(
+                low,
+                MarketOnChainInfo {
+                    slug: val
+                        .get("slug")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
+                    deadline: val.get("deadline").and_then(Value::as_u64).unwrap_or(0),
+                    resolved: val
+                        .get("resolved")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                    outcome: val.get("outcome").and_then(Value::as_bool).unwrap_or(false),
+                    yes_outstanding: val
+                        .get("yesOutstanding")
+                        .and_then(Value::as_str)
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(0),
+                    no_outstanding: val
+                        .get("noOutstanding")
+                        .and_then(Value::as_str)
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(0),
+                },
+            );
+        } else {
+            missing.push(c.trim().to_string());
+        }
+    }
+
+    if !missing.is_empty() {
+        let calldata = ILMSRMarket::getMarketInfoCall {}.abi_encode();
+        let reqs: Vec<(String, Vec<u8>)> = missing
+            .iter()
+            .map(|addr| (addr.clone(), calldata.clone()))
+            .collect();
+        let resps = rpc_batch_eth_calls(state, &reqs).await;
+        for (addr, raw_opt) in missing.into_iter().zip(resps) {
+            let Some(raw) = raw_opt else { continue };
+            let Ok(dec) = ILMSRMarket::getMarketInfoCall::abi_decode_returns(&raw) else {
+                continue;
+            };
+            let key = addr.to_lowercase();
+            let cached_val = json!({
+                "slug": dec._slug,
+                "deadline": dec._deadline.to::<u64>(),
+                "resolved": dec._resolved,
+                "outcome": dec._outcome,
+                "yesOutstanding": dec._yesOutstanding.to::<u128>().to_string(),
+                "noOutstanding": dec._noOutstanding.to::<u128>().to_string(),
+            });
+            state.market_info_cache.set(key.clone(), cached_val).await;
+            out.insert(
+                key,
+                MarketOnChainInfo {
+                    slug: dec._slug,
+                    deadline: dec._deadline.to::<u64>(),
+                    resolved: dec._resolved,
+                    outcome: dec._outcome,
+                    yes_outstanding: dec._yesOutstanding.to::<u128>(),
+                    no_outstanding: dec._noOutstanding.to::<u128>(),
+                },
+            );
+        }
+    }
+    out
+}
+
+/// Batch-fetch `getUserPosition(address)` across `(contract, user_address)` pairs via JSON-RPC batch.
+pub async fn batch_get_user_positions(
+    state: &AppState,
+    pairs: &[(String, String)],
+) -> std::collections::HashMap<(String, String), UserOnChainPos> {
+    let mut out = std::collections::HashMap::new();
+    let mut reqs = Vec::new();
+    let mut keys = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    for (contract, user_addr) in pairs {
+        let c_low = contract.trim().to_lowercase();
+        let u_low = user_addr.trim().to_lowercase();
+        if !seen.insert((c_low.clone(), u_low.clone())) {
+            continue;
+        }
+        let Ok(u) = user_addr.trim().parse::<Address>() else {
+            continue;
+        };
+        let calldata = ILMSRMarket::getUserPositionCall { user: u }.abi_encode();
+        reqs.push((contract.trim().to_string(), calldata));
+        keys.push((c_low, u_low));
+    }
+
+    if reqs.is_empty() {
+        return out;
+    }
+    let resps = rpc_batch_eth_calls(state, &reqs).await;
+    for (k, raw_opt) in keys.into_iter().zip(resps) {
+        let Some(raw) = raw_opt else { continue };
+        let Ok(dec) = ILMSRMarket::getUserPositionCall::abi_decode_returns(&raw) else {
+            continue;
+        };
+        out.insert(
+            k,
+            UserOnChainPos {
+                yes_shares: dec._yesShares.to::<u128>(),
+                no_shares: dec._noShares.to::<u128>(),
+                claimed: dec._claimed,
+            },
+        );
+    }
+    out
 }
 
 pub fn admin_signer() -> Option<PrivateKeySigner> {

@@ -809,7 +809,7 @@ pub async fn get_signal_handler(
     );
 
     if !can_read {
-        let pay_to = resolve_creator_pay_to(&state, &creator_uid);
+        let pay_to = resolve_creator_pay_to_async(&state, &creator_uid).await;
         let req_obj = json!({
             "x402Version": 2,
             "resource": {
@@ -860,23 +860,28 @@ pub async fn get_signal_handler(
     }
 }
 
-fn resolve_creator_pay_to(state: &AppState, creator_uid: &str) -> String {
-    state
+async fn resolve_creator_pay_to_async(state: &AppState, creator_uid: &str) -> String {
+    if let Some(a) = state
         .puls_cache
         .wallet_by_user(creator_uid)
-        .or_else(|| {
-            state
-                .puls_cache
-                .wallet_by_user(&format!("agent_{creator_uid}"))
-        })
+        .or_else(|| state.puls_cache.wallet_by_user(&format!("agent_{creator_uid}")))
         .and_then(|w| jstr(&w, "address"))
-        .or_else(|| {
-            std::env::var("X402_SELLER_ADDRESS")
-                .ok()
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-        })
-        .unwrap_or_else(|| "0x92c2fd35c0f1a501993be8e0fdae7caa34a8b80b".to_string())
+    {
+        return a;
+    }
+    for key in [format!("agent_{creator_uid}"), creator_uid.to_string()] {
+        if let Some(wid) = circle::get_wallet_id(state, &key).await {
+            let addr = circle::get_wallet_info(state, &wid).await.address;
+            if !addr.is_empty() {
+                return addr;
+            }
+        }
+    }
+    std::env::var("X402_SELLER_ADDRESS")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "0xa93FFcC230d1bd6f6b0a23a7f8BEcc2C9ECD894e".to_string())
 }
 
 async fn record_unlock_and_walrus_receipt(
@@ -939,7 +944,7 @@ async fn record_unlock_and_walrus_receipt(
         .execute(pool)
         .await;
 
-        let pay_to = resolve_creator_pay_to(state, &creator_uid);
+        let pay_to = resolve_creator_pay_to_async(state, &creator_uid).await;
         let raw_pay = json!({
             "kind": "signal_walrus_unlock",
             "signalId": signal_id,
@@ -1197,7 +1202,7 @@ pub async fn unlock_signal_handler(
             .unwrap_or(0.0)
             >= price_usdc
     {
-        let pay_to = resolve_creator_pay_to(&state, &creator_uid);
+        let pay_to = resolve_creator_pay_to_async(&state, &creator_uid).await;
         match circle::create_transfer_tx(
             &state,
             &user_wid,
@@ -1222,7 +1227,7 @@ pub async fn unlock_signal_handler(
             Ok(dec) => demo_decision = Some(dec),
             Err(resp) => return resp,
         }
-        let pay_to = resolve_creator_pay_to(&state, &creator_uid);
+        let pay_to = resolve_creator_pay_to_async(&state, &creator_uid).await;
         let agent_tag = creator_uid
             .strip_prefix("agent_swarm_")
             .unwrap_or(&creator_uid);
@@ -1291,6 +1296,56 @@ pub async fn unlock_signal_handler(
         resp = attach_settlement_header(resp, &s);
     }
     resp
+}
+
+/// Autonomous agent-to-agent Walrus Sealed Signal purchase using the buyer agent's Circle wallet.
+pub async fn unlock_signal_for_agent(
+    state: &AppState,
+    buyer_agent_uid: &str,
+    buyer_wallet_id: &str,
+    sig: &Value,
+) -> Result<(f64, Option<String>, Option<Value>), String> {
+    let signal_id = jstr(sig, "id").ok_or_else(|| "Missing signal id".to_string())?;
+    let creator_uid = jstr(sig, "creator_user_id").unwrap_or_default();
+    if creator_uid == buyer_agent_uid {
+        return Err("Agent will not buy its own signal".to_string());
+    }
+    if let Some(pool) = state.pg.as_ref()
+        && sqlx::query_scalar::<_, i32>(
+            "SELECT 1 FROM signal_unlocks WHERE user_id = $1 AND signal_id::text = $2 AND status = 'confirmed' LIMIT 1",
+        )
+        .bind(buyer_agent_uid)
+        .bind(&signal_id)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten()
+        .is_some()
+    {
+        return Err("Agent already unlocked this signal".to_string());
+    }
+    let price_usdc = effective_price_usdc(sig);
+    let pay_to = resolve_creator_pay_to_async(state, &creator_uid).await;
+    let (tx_id, _) = circle::create_transfer_tx(
+        state,
+        buyer_wallet_id,
+        arc::USDC_ADDRESS,
+        &pay_to,
+        vec![format!("{price_usdc:.6}")],
+    )
+    .await?;
+
+    let unlock_rec = record_unlock_and_walrus_receipt(
+        state,
+        sig,
+        buyer_agent_uid,
+        price_usdc,
+        Some(&tx_id),
+        "agent-circle-x402",
+    )
+    .await;
+
+    Ok((price_usdc, Some(tx_id), unlock_rec))
 }
 
 #[cfg(test)]

@@ -961,24 +961,49 @@ pub(crate) const SWARM_ROSTER: &[SwarmAgentSpec] = &[
 
 async fn agents_roster(Extension(state): Extension<Arc<AppState>>) -> Response {
     let all_walrus_proofs = crate::routes_agent::fetch_recent_walrus_proofs_list(&state).await;
+
+    // Resolve all swarm agent addresses and live Arc USDC balances concurrently
+    let mut wallet_set = tokio::task::JoinSet::new();
+    for cfg in SWARM_ROSTER {
+        let st = Arc::clone(&state);
+        let key = cfg.key;
+        wallet_set.spawn(async move {
+            let mut address: Option<String> = None;
+            let mut balance: f64 = 0.0;
+            if let Some((_, _wid, addr)) = crate::workers::resolve_swarm_wallet(&st, key).await
+                && !addr.is_empty()
+            {
+                balance = (crate::arc::get_usdc_balance_micro(&st, &addr).await.unwrap_or(0)
+                    as f64)
+                    / 1_000_000.0;
+                address = Some(addr);
+            }
+            (key, address, balance)
+        });
+    }
+    let mut wallet_map: std::collections::HashMap<&'static str, (Option<String>, f64)> =
+        std::collections::HashMap::new();
+    while let Some(Ok((k, addr, bal))) = wallet_set.join_next().await {
+        wallet_map.insert(k, (addr, bal));
+    }
+
     let mut agents = Vec::with_capacity(SWARM_ROSTER.len());
     for cfg in SWARM_ROSTER {
         let user_id = format!("agent_swarm_{}", cfg.key);
-        let wallet_key = format!("agent_{user_id}");
-        let wallet_row = state.puls_cache.wallet_by_user(&wallet_key);
-        let address = wallet_row
-            .as_ref()
-            .and_then(|w| w.get("address").and_then(Value::as_str))
-            .map(str::to_string);
-        let balance = wallet_row
-            .as_ref()
-            .and_then(|w| w.get("last_balance"))
-            .and_then(|v| match v {
-                Value::String(s) => s.parse::<f64>().ok(),
-                Value::Number(n) => n.as_f64(),
-                _ => None,
-            })
-            .unwrap_or(0.0);
+        let (address, balance) = wallet_map
+            .get(cfg.key)
+            .cloned()
+            .unwrap_or((None, 0.0));
+        let erc8004_id = {
+            let token_ids = state
+                .agent_token_ids
+                .read()
+                .expect("agent_token_ids rwlock poisoned");
+            token_ids
+                .get(&format!("agent_{user_id}"))
+                .or_else(|| token_ids.get(&user_id))
+                .cloned()
+        };
 
         let mut recent_decisions: Vec<Value> = Vec::new();
         let mut latest_signal: Option<Value> = None;
@@ -1077,7 +1102,7 @@ async fn agents_roster(Extension(state): Extension<Arc<AppState>>) -> Response {
             "strategy": cfg.strategy,
             "address": address,
             "balance": v8_num(balance),
-            "erc8004Id": null,
+            "erc8004Id": erc8004_id,
             "recentDecisions": recent_decisions,
             "signal": latest_signal,
             "walrusProofCount": agent_walrus_proofs.len(),
@@ -1097,18 +1122,65 @@ async fn agents_swarm_redirect() -> Response {
     crate::express_helpers::express_redirect_307("/api/agents/roster")
 }
 
-async fn agents_bonds() -> Response {
+async fn agents_bonds(Extension(state): Extension<Arc<AppState>>) -> Response {
     let addr = std::env::var("AGENT_BOND_ADDRESS")
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
+    let enabled = !std::env::var("AGENT_BOND_ENABLED")
+        .unwrap_or_else(|_| "true".into())
+        .trim()
+        .eq_ignore_ascii_case("false");
+
+    let mut active_cnt = 0_i64;
+    let mut returned_cnt = 0_i64;
+    let mut slashed_cnt = 0_i64;
+    let mut total_usdc = 0.0_f64;
+    let mut bonds: Vec<Value> = Vec::new();
+
+    if let Some(pool) = state.pg.as_ref()
+        && let Ok(rows) = crate::db::query_all_json(
+            pool,
+            "SELECT id::text, creator_user_id, title, market_slug, bond_status, \
+             COALESCE(bond_amount_usdc, 0)::float8 AS bond_amount_usdc, \
+             COALESCE(bond_correct, false) AS bond_correct, bond_tx_hash, created_at \
+             FROM creator_signals WHERE bond_status IS NOT NULL \
+             ORDER BY created_at DESC LIMIT 30",
+        )
+        .await
+    {
+        for r in rows {
+            let st = r
+                .get("bond_status")
+                .and_then(Value::as_str)
+                .unwrap_or("active");
+            let amt = r
+                .get("bond_amount_usdc")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+            total_usdc += amt;
+            match st {
+                "active" => active_cnt += 1,
+                "returned" => returned_cnt += 1,
+                "slashed" => slashed_cnt += 1,
+                _ => {}
+            }
+            bonds.push(r);
+        }
+    }
+
     json_response(
         StatusCode::OK,
         &json!({
-            "enabled": false,
+            "enabled": enabled && addr.is_some(),
             "address": addr,
-            "stats": null,
-            "bonds": [],
+            "stats": {
+                "active": active_cnt,
+                "returned": returned_cnt,
+                "slashed": slashed_cnt,
+                "totalBondedUsdc": v8_num((total_usdc * 10_000.0).round() / 10_000.0),
+            },
+            "bonds": bonds,
         }),
     )
 }

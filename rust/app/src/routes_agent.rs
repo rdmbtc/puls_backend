@@ -1219,12 +1219,20 @@ async fn agent_chat(
                         .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
                 })
                 .unwrap_or(0.5);
+            let deadline_sec = m
+                .get("endDate")
+                .or_else(|| m.get("endDateIso"))
+                .and_then(Value::as_str)
+                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+                .map(|dt| dt.timestamp().max(0) as u64)
+                .filter(|&ts| ts > now_sec + 300)
+                .unwrap_or(now_sec + 30 * 86_400);
             feed.push(json!({
                 "slug": slug,
                 "question": question,
                 "deployed": cached.is_some(),
                 "pmYes": pm_yes,
-                "deadline": now_sec + 30 * 86_400,
+                "deadline": deadline_sec,
                 "contractAddress": cached.as_ref().and_then(|c| c.get("contract_address")).cloned().unwrap_or(Value::Null),
             }));
         }
@@ -1258,8 +1266,12 @@ async fn agent_chat(
     let sys = format!(
         "You are Puls Agent, an autonomous trading agent on Arc Testnet with {remaining:.2} USDC to spend. Today is {today} (UTC).\n\
          Live markets:\n{}\n\n{}\n\
+         Allowed actions:\n\
+         - {{\"type\":\"buy\",\"market\":\"<slug or question>\",\"side\":\"YES\"|\"NO\",\"usdc\":0.25}}\n\
+         - {{\"type\":\"sell\",\"market\":\"<slug or question>\",\"side\":\"YES\"|\"NO\",\"shares\":1.0}} (omit shares to close full held position)\n\
+         - {{\"type\":\"buy_signal\",\"query\":\"<topic or top>\"}}\n\
          Respond with ONE JSON object only:\n\
-         {{\"actions\":[],\"reply\":\"<analysis grounded in research>\"}}",
+         {{\"actions\":[...],\"reply\":\"<analysis grounded in research>\"}}",
         if market_lines.is_empty() {
             "(none available)"
         } else {
@@ -1314,27 +1326,83 @@ async fn agent_chat(
     let feed_val = Value::Array(feed.clone());
 
     for act in actions.iter().take(6) {
-        let typ = act.get("type").and_then(Value::as_str).unwrap_or("buy");
+        let typ = act
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or("buy")
+            .to_ascii_lowercase();
         if typ == "buy_signal" {
             let resolved_q = agent_chat_helpers_rs::port::resolve_positional_signal(
                 act.get("query").cloned().unwrap_or(Value::Null),
                 Value::String(message.clone()),
             )
-            .unwrap_or(Value::String("top".into()));
-            notes.push(format!(
-                "Signal lookup resolved query={resolved_q} (execute via funded agent flow)"
-            ));
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_else(|| "top".to_string());
+            let q_lower = resolved_q.to_ascii_lowercase();
+            let mut candidates = state.puls_cache.published_signals();
+            candidates.sort_by(|a, b| {
+                let pa = a.get("published_at").and_then(Value::as_str).unwrap_or("");
+                let pb = b.get("published_at").and_then(Value::as_str).unwrap_or("");
+                pb.cmp(pa)
+            });
+            let picked = candidates
+                .iter()
+                .find(|s| {
+                    let c_uid = s
+                        .get("creator_user_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    if c_uid == agent_key || c_uid == user_id {
+                        return false;
+                    }
+                    if q_lower == "top" || q_lower.is_empty() {
+                        return true;
+                    }
+                    let title = s
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_ascii_lowercase();
+                    let q = s
+                        .get("market_question")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_ascii_lowercase();
+                    title.contains(&q_lower) || q.contains(&q_lower)
+                })
+                .cloned();
+            if let Some(sig) = picked {
+                let sig_title = sig
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Signal")
+                    .to_string();
+                match crate::signal_vault::unlock_signal_for_agent(&state, &agent_key, &wid, &sig)
+                    .await
+                {
+                    Ok((paid, tx_id, receipt)) => {
+                        spent_now += paid;
+                        budget_left = (budget_left - paid).max(0.0);
+                        signals_bought.push(json!({
+                            "signalId": sig.get("id").cloned().unwrap_or(Value::Null),
+                            "title": sig_title,
+                            "priceUsdc": paid,
+                            "txId": tx_id,
+                            "walrusUnlock": receipt,
+                        }));
+                        notes.push(format!(
+                            "Unlocked Walrus Signal \"{sig_title}\" for ${paid:.3} USDC via x402"
+                        ));
+                    }
+                    Err(e) => notes.push(format!("Could not unlock signal \"{sig_title}\": {e}")),
+                }
+            } else {
+                notes.push(format!("No matching signal found for query={resolved_q}."));
+            }
             continue;
         }
 
-        let requested_amt = act
-            .get("usdc")
-            .or_else(|| act.get("usdcAmount"))
-            .and_then(|v| {
-                v.as_f64()
-                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-            })
-            .unwrap_or(0.0);
         let side = act
             .get("side")
             .and_then(Value::as_str)
@@ -1361,9 +1429,10 @@ async fn agent_chat(
             feed.iter()
                 .find(|m| {
                     m.get("slug").and_then(Value::as_str) == Some(ref_s.as_str())
-                        || m.get("question")
-                            .and_then(Value::as_str)
-                            .is_some_and(|q| q.to_ascii_lowercase().contains(&ref_s))
+                        || (!ref_s.is_empty()
+                            && m.get("question")
+                                .and_then(Value::as_str)
+                                .is_some_and(|q| q.to_ascii_lowercase().contains(&ref_s)))
                 })
                 .cloned()
         });
@@ -1376,7 +1445,138 @@ async fn agent_chat(
             .get("question")
             .and_then(Value::as_str)
             .unwrap_or(m_slug);
+        let m_deadline = mkt
+            .get("deadline")
+            .and_then(Value::as_u64)
+            .unwrap_or_else(|| (epoch_ms() / 1000) as u64 + 30 * 86_400);
         let pm_yes = mkt.get("pmYes").and_then(Value::as_f64).unwrap_or(0.5);
+
+        if typ == "sell" {
+            let Some(contract_addr) = mkt
+                .get("contractAddress")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            else {
+                notes.push(format!("Cannot sell \"{m_q}\" — market not deployed on Arc."));
+                continue;
+            };
+            if agent_info.address.is_empty() {
+                notes.push(format!("Agent wallet address missing for sell on \"{m_q}\"."));
+                continue;
+            }
+            let pos =
+                match arc::get_user_position(&state, contract_addr, &agent_info.address).await {
+                    Ok(pos) => pos,
+                    Err(e) => {
+                        notes.push(format!("Failed reading position for \"{m_q}\": {e}"));
+                        continue;
+                    }
+                };
+            let is_yes = side == "YES";
+            let held_micro = if is_yes {
+                pos.yes_shares
+            } else {
+                pos.no_shares
+            };
+            if held_micro == 0 {
+                notes.push(format!("No {side} shares held on \"{m_q}\"."));
+                continue;
+            }
+            let req_shares = act
+                .get("shares")
+                .and_then(|v| {
+                    v.as_f64()
+                        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                })
+                .unwrap_or(0.0);
+            let sell_micro = if req_shares > 0.0 {
+                let wanted = (req_shares * 1_000_000.0).round() as u128;
+                if wanted + 2_000 >= held_micro {
+                    held_micro
+                } else {
+                    wanted.min(held_micro)
+                }
+            } else {
+                held_micro
+            };
+            let quoted_usdc = match arc::quote_sell_usdc(&state, contract_addr, is_yes, sell_micro)
+                .await
+            {
+                Ok(Some(q)) if q > 0 => (q as f64) / 1_000_000.0,
+                Ok(Some(_)) => {
+                    notes.push(format!("Sell payout too small on \"{m_q}\"."));
+                    continue;
+                }
+                Ok(None) => {
+                    ((sell_micro as f64) / 1_000_000.0) * if is_yes { pm_yes } else { 1.0 - pm_yes }
+                }
+                Err(e) => {
+                    notes.push(format!("Cannot sell \"{m_q}\": {e}"));
+                    continue;
+                }
+            };
+            let fn_sig = if is_yes {
+                "sellYes(uint256)"
+            } else {
+                "sellNo(uint256)"
+            };
+            let sell_shares = (sell_micro as f64) / 1_000_000.0;
+            match circle::create_contract_execution_tx(
+                &state,
+                &wid,
+                contract_addr,
+                fn_sig,
+                vec![json!(sell_micro.to_string())],
+            )
+            .await
+            {
+                Ok((tx_id, tx_state)) => {
+                    let db_side = format!("SELL_{side}");
+                    crate::routes_trade::save_trade_row(
+                        &state,
+                        &agent_key,
+                        json!({
+                            "tx_id": tx_id,
+                            "side": db_side,
+                            "usdc_amount": quoted_usdc,
+                            "entry_price": if is_yes { pm_yes } else { 1.0 - pm_yes },
+                            "question": m_q,
+                            "market_id": contract_addr,
+                            "state": tx_state,
+                        }),
+                    )
+                    .await;
+                    let st_sync = Arc::clone(&state);
+                    let tid_sync = tx_id.clone();
+                    tokio::spawn(async move {
+                        let _ = crate::workers::wait_circle_tx_settled(&st_sync, &tid_sync).await;
+                    });
+                    trades.push(json!({
+                        "type": "sell",
+                        "market": m_slug,
+                        "question": m_q,
+                        "side": side,
+                        "shares": sell_shares,
+                        "usdc": quoted_usdc,
+                        "txId": tx_id,
+                    }));
+                    notes.push(format!(
+                        "Sold {sell_shares:.4} {side} shares on \"{m_q}\" for ~${quoted_usdc:.2} USDC"
+                    ));
+                }
+                Err(e) => notes.push(format!("Failed sell on \"{m_q}\": {e}")),
+            }
+            continue;
+        }
+
+        let requested_amt = act
+            .get("usdc")
+            .or_else(|| act.get("usdcAmount"))
+            .and_then(|v| {
+                v.as_f64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+            })
+            .unwrap_or(0.0);
 
         // Compute Kelly & LMSR safeguard before spending
         let kelly = kelly_wasm_rs::port::compute_kelly_size(json!({
@@ -1407,54 +1607,103 @@ async fn agent_chat(
             ));
             continue;
         }
-        if let Some(contract_addr) = mkt
+        let contract_addr = if let Some(existing) = mkt
             .get("contractAddress")
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
         {
-            let micro = format!("{}", (final_amt * 1_000_000.0).round() as u128);
-            let _ = circle::create_contract_execution_tx(
-                &state,
-                &wid,
-                arc::USDC_ADDRESS,
-                "approve(address,uint256)",
-                vec![json!(contract_addr), json!(micro.clone())],
-            )
-            .await;
-            let fn_sig = if side == "NO" {
-                "buyNo(uint256)"
-            } else {
-                "buyYes(uint256)"
-            };
-            match circle::create_contract_execution_tx(
-                &state,
-                &wid,
-                contract_addr,
-                fn_sig,
-                vec![json!(micro)],
-            )
-            .await
-            {
-                Ok((tx_id, _)) => {
-                    spent_now += final_amt;
-                    budget_left -= final_amt;
-                    trades.push(json!({
-                        "market": m_slug,
-                        "question": m_q,
-                        "side": side,
-                        "usdc": final_amt,
-                        "txId": tx_id,
-                        "lmsrImpact": impact.price_impact,
-                    }));
-                    notes.push(format!(
-                        "Bought {side} ${final_amt:.2} on \"{m_q}\" (impact {:.2}%)",
-                        impact.price_impact * 100.0
-                    ));
-                }
-                Err(e) => notes.push(format!("Failed trade on \"{m_q}\": {e}")),
-            }
+            existing.to_string()
         } else {
-            notes.push(format!("Market \"{m_q}\" not deployed yet on Arc."));
+            match arc::get_or_deploy_market(&state, m_slug, m_deadline).await {
+                Ok(addr) => addr,
+                Err(e) => {
+                    notes.push(format!("Could not deploy market \"{m_q}\" on Arc: {e}"));
+                    continue;
+                }
+            }
+        };
+
+        let micro_u128 = (final_amt * 1_000_000.0).round() as u128;
+        let micro = micro_u128.to_string();
+        if !agent_info.address.is_empty() {
+            let allowance = arc::read_allowance(&state, &agent_info.address, &contract_addr)
+                .await
+                .unwrap_or_default();
+            if allowance < alloy::primitives::U256::from(micro_u128.max(1_000_000)) {
+                let max_str = alloy::primitives::U256::MAX.to_string();
+                if let Ok((approve_tx_id, _)) = circle::create_contract_execution_tx(
+                    &state,
+                    &wid,
+                    arc::USDC_ADDRESS,
+                    "approve(address,uint256)",
+                    vec![json!(contract_addr), json!(max_str)],
+                )
+                .await
+                {
+                    let _ = wait_tx_settled(&state, &approve_tx_id).await;
+                    state
+                        .allowance_cache
+                        .invalidate(&format!(
+                            "{}:{}",
+                            agent_info.address.to_lowercase(),
+                            contract_addr.to_lowercase()
+                        ))
+                        .await;
+                }
+            }
+        }
+        let fn_sig = if side == "NO" {
+            "buyNo(uint256)"
+        } else {
+            "buyYes(uint256)"
+        };
+        match circle::create_contract_execution_tx(
+            &state,
+            &wid,
+            &contract_addr,
+            fn_sig,
+            vec![json!(micro)],
+        )
+        .await
+        {
+            Ok((tx_id, tx_state)) => {
+                spent_now += final_amt;
+                budget_left = (budget_left - final_amt).max(0.0);
+                let ep = if side == "YES" { pm_yes } else { 1.0 - pm_yes }.clamp(0.01, 0.99);
+                crate::routes_trade::save_trade_row(
+                    &state,
+                    &agent_key,
+                    json!({
+                        "tx_id": tx_id,
+                        "side": side,
+                        "usdc_amount": final_amt,
+                        "entry_price": ep,
+                        "question": m_q,
+                        "market_id": contract_addr,
+                        "state": tx_state,
+                    }),
+                )
+                .await;
+                let st_sync = Arc::clone(&state);
+                let tid_sync = tx_id.clone();
+                tokio::spawn(async move {
+                    let _ = wait_tx_settled(&st_sync, &tid_sync).await;
+                });
+                trades.push(json!({
+                    "type": "buy",
+                    "market": m_slug,
+                    "question": m_q,
+                    "side": side,
+                    "usdc": final_amt,
+                    "txId": tx_id,
+                    "lmsrImpact": impact.price_impact,
+                }));
+                notes.push(format!(
+                    "Bought {side} ${final_amt:.2} on \"{m_q}\" (impact {:.2}%)",
+                    impact.price_impact * 100.0
+                ));
+            }
+            Err(e) => notes.push(format!("Failed trade on \"{m_q}\": {e}")),
         }
     }
 
