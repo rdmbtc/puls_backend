@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
+use tracing::warn;
 use uuid::Uuid;
 
 use crate::arc::{self, AnchorReceipt};
@@ -417,8 +418,12 @@ async fn process_job(
         .await
         {
             Ok(a) => Some(a),
-            Err(e) if e.contains("0xa0094ce3") || e.contains("AlreadyAnchored") => None,
-            Err(e) => return Err(e),
+            Err(e) => {
+                if !e.contains("0xa0094ce3") && !e.contains("AlreadyAnchored") {
+                    warn!("[morse] on-chain anchor skipped after Walrus upload: {e}");
+                }
+                None
+            }
         }
     } else {
         None

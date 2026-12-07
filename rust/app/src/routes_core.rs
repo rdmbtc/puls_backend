@@ -1077,7 +1077,7 @@ async fn agents_roster(Extension(state): Extension<Arc<AppState>>) -> Response {
 
             if cfg.role == "creator"
                 && let Ok(Some((id, title, unlocks, rev, tx))) = sqlx::query_as::<_, (String, String, Option<i64>, Option<f64>, Option<String>)>(
-                    "SELECT id::text, title, unlocks_count, revenue_usdc::float8, onchain_tx FROM creator_signals WHERE creator_user_id = $1 AND status = 'published' ORDER BY created_at DESC LIMIT 1",
+                    "SELECT id::text, title, COALESCE(unlocks_count, 0)::bigint, revenue_usdc::float8, onchain_tx FROM creator_signals WHERE creator_user_id = $1 AND status = 'published' ORDER BY COALESCE(published_at, created_at) DESC LIMIT 1",
                 )
                 .bind(&user_id)
                 .fetch_optional(pool)

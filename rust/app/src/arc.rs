@@ -1,3 +1,4 @@
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use alloy::network::EthereumWallet;
@@ -147,7 +148,7 @@ pub struct UserOnChainPos {
 
 pub fn rpc_urls() -> Vec<String> {
     let mut urls = Vec::new();
-    for var in ["ARC_RPC_URL", "RPC_URL"] {
+    for var in ["ARC_RPC_URL", "RPC_URL", "ARC_PUBLIC_RPC_URL"] {
         if let Ok(u) = std::env::var(var) {
             let trimmed = u.trim().to_string();
             if !trimmed.is_empty() && !urls.contains(&trimmed) {
@@ -159,6 +160,12 @@ pub fn rpc_urls() -> Vec<String> {
         urls.push(PUBLIC_ARC_RPC.to_string());
     }
     urls
+}
+
+static EOA_TX_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+
+fn eoa_tx_lock() -> &'static tokio::sync::Mutex<()> {
+    EOA_TX_LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
 }
 
 pub fn normalize_tx_hash(raw: &str) -> String {
@@ -692,6 +699,7 @@ pub async fn get_or_deploy_market(
     }
 
     let _guard = state.deploy_lock.lock().await;
+    let _eoa_guard = eoa_tx_lock().lock().await;
     if let Some(m) = state.puls_cache.market_by_slug(slug)
         && let Some(addr) = m.get("contract_address").and_then(Value::as_str)
         && !addr.is_empty()
@@ -757,19 +765,39 @@ pub async fn get_or_deploy_market(
     }
 
     let factory = ILMSRFactory::new(factory_addr, &provider);
-    let pending = factory
-        .createMarket(
-            slug.to_string(),
-            U256::from(deadline_secs),
-            U256::from(b_micro),
-        )
-        .send()
-        .await
-        .map_err(|e| format!("createMarket failed: {e}"))?;
-    let _receipt = pending
-        .get_receipt()
-        .await
-        .map_err(|e| format!("createMarket receipt failed: {e}"))?;
+    let mut create_err = String::new();
+    let mut created = false;
+    for attempt in 0..3 {
+        match factory
+            .createMarket(
+                slug.to_string(),
+                U256::from(deadline_secs),
+                U256::from(b_micro),
+            )
+            .send()
+            .await
+        {
+            Ok(pending) => {
+                let _receipt = pending
+                    .get_receipt()
+                    .await
+                    .map_err(|e| format!("createMarket receipt failed: {e}"))?;
+                created = true;
+                break;
+            }
+            Err(e) => {
+                create_err = format!("createMarket failed: {e}");
+                if create_err.contains("429") && attempt < 2 {
+                    tokio::time::sleep(Duration::from_millis(1200 * (attempt + 1) as u64)).await;
+                    continue;
+                }
+                return Err(create_err);
+            }
+        }
+    }
+    if !created {
+        return Err(create_err);
+    }
 
     let all_markets = factory
         .allMarkets()
@@ -898,22 +926,42 @@ pub async fn anchor_walrus_proof_onchain(
         keccak256(walrus_blob_id.as_bytes())
     };
 
+    let _eoa_guard = eoa_tx_lock().lock().await;
     let reg = IPulsWalrusRegistry::new(registry_addr, &provider);
-    let pending = reg
-        .anchorProof(
-            U256::from(market_id),
-            hash_b256,
-            morse_entry_id.to_string(),
-            walrus_blob_id.to_string(),
-            proof_type,
-        )
-        .send()
-        .await
-        .map_err(|e| format!("anchorProof tx failed: {e}"))?;
-    let receipt = pending
-        .get_receipt()
-        .await
-        .map_err(|e| format!("anchorProof receipt failed: {e}"))?;
+    let mut receipt_opt = None;
+    let mut last_err = String::new();
+    for attempt in 0..3 {
+        match reg
+            .anchorProof(
+                U256::from(market_id),
+                hash_b256,
+                morse_entry_id.to_string(),
+                walrus_blob_id.to_string(),
+                proof_type,
+            )
+            .send()
+            .await
+        {
+            Ok(pending) => {
+                receipt_opt = Some(
+                    pending
+                        .get_receipt()
+                        .await
+                        .map_err(|e| format!("anchorProof receipt failed: {e}"))?,
+                );
+                break;
+            }
+            Err(e) => {
+                last_err = format!("anchorProof tx failed: {e}");
+                if last_err.contains("429") && attempt < 2 {
+                    tokio::time::sleep(Duration::from_millis(1200 * (attempt + 1) as u64)).await;
+                    continue;
+                }
+                return Err(last_err);
+            }
+        }
+    }
+    let receipt = receipt_opt.ok_or(last_err)?;
 
     Ok(AnchorReceipt {
         tx_hash: format!("{:#x}", receipt.transaction_hash),
@@ -1198,6 +1246,7 @@ pub fn display_prices(onchain_yes: Option<f64>, pm_yes: Option<f64>) -> (f64, f6
 }
 
 async fn send_admin_tx(to: Address, calldata: Bytes, label: &str) -> Result<String, String> {
+    let _eoa_guard = eoa_tx_lock().lock().await;
     let signer = admin_signer()
         .ok_or_else(|| "Admin wallet credentials (PRIVATE_KEY) not configured".to_string())?;
     let wallet = EthereumWallet::from(signer);

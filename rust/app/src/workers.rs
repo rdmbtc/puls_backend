@@ -509,20 +509,30 @@ fn parse_gamma_pm_yes(m: &Value) -> Option<f64> {
 }
 
 async fn fetch_live_gamma_candidates(state: &AppState) -> Vec<GammaCandidate> {
-    let Ok(Value::Array(arr)) = arc::fetch_gamma(
-        state,
-        "/markets?limit=70&active=true&closed=false&order=volume&ascending=false",
-    )
-    .await
-    else {
-        return Vec::new();
-    };
+    let paths = [
+        "/markets?limit=60&active=true&closed=false&order=volume&ascending=false",
+        "/markets?limit=35&active=true&closed=false&tag_slug=crypto&order=volume&ascending=false",
+        "/markets?limit=35&active=true&closed=false&tag_slug=politics&order=volume&ascending=false",
+    ];
+    let mut raw_list = Vec::new();
+    let mut seen_slugs = HashSet::new();
+    for p in paths {
+        if let Ok(Value::Array(arr)) = arc::fetch_gamma(state, p).await {
+            for m in arr {
+                if let Some(slug) = m.get("slug").and_then(Value::as_str)
+                    && seen_slugs.insert(slug.to_string())
+                {
+                    raw_list.push(m);
+                }
+            }
+        }
+    }
     let now_sec = (epoch_ms() / 1000).max(0) as u64;
     let min_deadline = now_sec + 3_600;
     let max_deadline = now_sec + 180 * 86_400;
     let mut out = Vec::new();
 
-    for m in arr {
+    for m in raw_list {
         let Some(slug) = m.get("slug").and_then(Value::as_str).map(str::to_string) else {
             continue;
         };
@@ -570,16 +580,41 @@ async fn fetch_live_gamma_candidates(state: &AppState) -> Vec<GammaCandidate> {
     out
 }
 
+fn is_sports_question(q_low: &str) -> bool {
+    [
+        " vs ",
+        " vs. ",
+        "o/u ",
+        "both teams",
+        "champions league",
+        "premier league",
+        "a-league",
+        "nba",
+        "nfl",
+        "nhl",
+        "ufc",
+        "grand prix",
+        "world cup",
+        "win on 202",
+        " fc",
+    ]
+    .iter()
+    .any(|k| q_low.contains(k))
+}
+
 fn candidate_score_for_agent(agent_key: &str, question: &str, pm_yes: f64) -> i32 {
     let q = question.to_ascii_lowercase();
     let has_any = |kws: &[&str]| kws.iter().any(|k| q.contains(k));
+    let is_sports = is_sports_question(&q);
     let domain_bonus = match agent_key {
         "atlas" => {
             if has_any(&[
                 "bitcoin", "btc", "ethereum", "eth", "solana", "sol", "crypto", "token", "defi",
                 "sui", "xrp", "doge",
             ]) {
-                80
+                120
+            } else if is_sports {
+                -140
             } else {
                 0
             }
@@ -601,30 +636,18 @@ fn candidate_score_for_agent(agent_key: &str, question: &str, pm_yes: f64) -> i3
                 "israel",
                 "minister",
             ]) {
-                80
+                120
+            } else if is_sports {
+                -140
             } else {
                 0
             }
         }
         "striker" => {
-            if has_any(&[
-                " vs ",
-                "champions league",
-                "premier league",
-                "nba",
-                "nfl",
-                "ufc",
-                "f1",
-                "grand prix",
-                "mvp",
-                "cup",
-                "playoff",
-                "tennis",
-                "fc",
-            ]) {
-                90
+            if is_sports {
+                120
             } else {
-                0
+                -40
             }
         }
         "vega" => {
@@ -633,14 +656,18 @@ fn candidate_score_for_agent(agent_key: &str, question: &str, pm_yes: f64) -> i3
         }
         "cygnus" => {
             if has_any(&["fed", "cpi", "gdp", "inflation", "ai", "openai", "google", "apple"]) {
-                55
+                80
+            } else if is_sports {
+                -90
             } else {
                 20
             }
         }
         _ => {
             if has_any(&["fed", "rate", "oil", "gold", "cpi", "election", "ai"]) {
-                60
+                85
+            } else if is_sports {
+                -90
             } else {
                 25
             }
@@ -967,38 +994,46 @@ async fn maybe_buy_peer_signal(
 
     match crate::signal_vault::unlock_signal_for_agent(state, &buyer_uid, wid, &sig).await {
         Ok((paid_usdc, tx_id, _unlock_rec)) => {
-            if let Some(tid) = tx_id.as_deref() {
-                let _ = wait_circle_tx_settled(state, tid).await;
-            }
-            let proof_slug = format!("walrus-buy-{}-{}", spec.key, epoch_ms());
-            if let Ok(res) = state
-                .morse
-                .record_proof(RecordProofInput {
-                    market_id: 1,
-                    slug: proof_slug,
-                    proof_type: PROOF_TYPE_AI_TRADE_RECEIPT,
-                    payload: json!({
-                        "schema": "puls.walrus-signal-purchase.v1",
-                        "buyer": buyer_uid,
-                        "signalId": sig.get("id"),
-                        "title": sig_title,
-                        "paidUsdc": paid_usdc,
-                        "txId": tx_id,
-                    }),
-                    anchor_onchain: false,
-                })
-                .await
-            {
-                crate::routes_agent::record_recent_proof(
-                    state,
-                    &res,
-                    Some(spec.key),
-                    Some("UNLOCK"),
-                    Some(&format!("{paid_usdc:.3}")),
-                    tx_id.as_deref(),
-                    Some(sig_title),
-                )
-                .await;
+            if let Some(tid) = tx_id.clone() {
+                let st_bg = Arc::clone(state);
+                let tid_bg = tid.clone();
+                let slug = format!("walrus-buy-{}-{}", spec.key, epoch_ms());
+                let spec_key = spec.key;
+                let sig_id = sig.get("id").cloned();
+                let sig_title_bg = sig_title.to_string();
+                let buyer_bg = buyer_uid.clone();
+                tokio::spawn(async move {
+                    let _ = wait_circle_tx_settled(&st_bg, &tid_bg).await;
+                    if let Ok(res) = st_bg
+                        .morse
+                        .record_proof(RecordProofInput {
+                            market_id: 1,
+                            slug,
+                            proof_type: PROOF_TYPE_AI_TRADE_RECEIPT,
+                            payload: json!({
+                                "schema": "puls.walrus-signal-purchase.v1",
+                                "buyer": buyer_bg,
+                                "signalId": sig_id,
+                                "title": sig_title_bg,
+                                "paidUsdc": paid_usdc,
+                                "txId": tid_bg,
+                            }),
+                            anchor_onchain: false,
+                        })
+                        .await
+                    {
+                        crate::routes_agent::record_recent_proof(
+                            &st_bg,
+                            &res,
+                            Some(spec_key),
+                            Some("UNLOCK"),
+                            Some(&format!("{paid_usdc:.3}")),
+                            Some(&tid_bg),
+                            Some(&sig_title_bg),
+                        )
+                        .await;
+                    }
+                });
             }
             info!(
                 "[workers] {} unlocked peer Walrus signal '{}' for ${paid_usdc:.3} USDC via x402",
@@ -1204,9 +1239,12 @@ async fn execute_agent_contract_buy(
     mkt: &GammaCandidate,
     decision: &UpgradedDecisionOutput,
 ) {
-    let Ok(contract_addr) = arc::get_or_deploy_market(state, &mkt.slug, mkt.deadline).await else {
-        warn!("[workers] deploy failed for {}", mkt.slug);
-        return;
+    let contract_addr = match arc::get_or_deploy_market(state, &mkt.slug, mkt.deadline).await {
+        Ok(addr) => addr,
+        Err(e) => {
+            warn!("[workers] deploy failed for {}: {e}", mkt.slug);
+            return;
+        }
     };
     let micro_u128 = (decision.final_usdc * 1_000_000.0).round() as u128;
     if micro_u128 < 10_000 {
@@ -1442,6 +1480,65 @@ async fn execute_agent_contract_buy(
     );
 }
 
+async fn run_agent_pipeline(
+    state: &Arc<AppState>,
+    spec: &SwarmAgentSpec,
+    candidates: &[GammaCandidate],
+) {
+    let Some((owner_key, wid, addr)) = resolve_swarm_wallet(state, spec.key).await else {
+        warn!("[workers] wallet not found for swarm agent {}", spec.key);
+        return;
+    };
+    let bal = ensure_agent_wallet_balance(state, spec, &wid, &addr).await;
+
+    maybe_exit_or_claim_agent_positions(state, spec, &wid, &addr).await;
+
+    let creator_mkt = maybe_publish_fresh_signal(state, spec, candidates).await;
+    maybe_buy_peer_signal(state, spec, &wid, bal).await;
+
+    if bal < 0.25 {
+        return;
+    }
+
+    let agent_uid = format!("agent_swarm_{}", spec.key);
+    let skip_slugs = recent_agent_slugs(state, &agent_uid, &owner_key).await;
+    let mut try_list = Vec::new();
+    if let Some(cm) = creator_mkt
+        && !skip_slugs.contains(&cm.slug)
+    {
+        try_list.push(cm);
+    }
+    for c in ranked_candidates_for_agent(spec.key, candidates, &skip_slugs)
+        .into_iter()
+        .take(3)
+    {
+        if !try_list.iter().any(|x| x.slug == c.slug) {
+            try_list.push(c);
+        }
+    }
+
+    for mkt in try_list.into_iter().take(2) {
+        let mc = MarketCandidate {
+            slug: &mkt.slug,
+            question: &mkt.question,
+            pm_yes: mkt.pm_yes,
+            yes_shares: 0.0,
+            no_shares: 0.0,
+            liquidity_b: 25.0,
+        };
+        let Ok(mut decision) = evaluate_upgraded_trade_decision(state, spec, bal, &mc).await else {
+            continue;
+        };
+        if decision.final_usdc < 0.05 && decision.calibrated_confidence >= 60 {
+            decision.final_usdc = (bal * 0.02).clamp(0.10, 0.35);
+        }
+        if decision.final_usdc >= 0.05 && decision.final_usdc <= bal {
+            execute_agent_contract_buy(state, spec, &wid, &addr, &mkt, &decision).await;
+            break;
+        }
+    }
+}
+
 pub async fn run_one_swarm_cycle(state: &Arc<AppState>) {
     if !circle::is_configured() {
         return;
@@ -1451,74 +1548,27 @@ pub async fn run_one_swarm_cycle(state: &Arc<AppState>) {
         return;
     };
 
-    let candidates = fetch_live_gamma_candidates(state).await;
+    let candidates = Arc::new(fetch_live_gamma_candidates(state).await);
     if candidates.is_empty() {
         warn!("[workers] no open future Gamma markets available for swarm cycle");
         return;
     }
 
-    // Run creators first so fresh signals are published & sealed on Walrus before traders evaluate peer intel
-    let ordered: Vec<&SwarmAgentSpec> = SWARM_AGENTS
-        .iter()
-        .filter(|s| s.role == "creator")
-        .chain(SWARM_AGENTS.iter().filter(|s| s.role != "creator"))
-        .collect();
-
-    for spec in ordered {
-        let Some((owner_key, wid, addr)) = resolve_swarm_wallet(state, spec.key).await else {
-            warn!("[workers] wallet not found for swarm agent {}", spec.key);
-            continue;
-        };
-        let bal = ensure_agent_wallet_balance(state, spec, &wid, &addr).await;
-
-        maybe_exit_or_claim_agent_positions(state, spec, &wid, &addr).await;
-
-        let creator_mkt = maybe_publish_fresh_signal(state, spec, &candidates).await;
-        maybe_buy_peer_signal(state, spec, &wid, bal).await;
-
-        if bal < 0.25 {
-            continue;
-        }
-
-        let agent_uid = format!("agent_swarm_{}", spec.key);
-        let skip_slugs = recent_agent_slugs(state, &agent_uid, &owner_key).await;
-        let mut try_list = Vec::new();
-        if let Some(cm) = creator_mkt
-            && !skip_slugs.contains(&cm.slug)
-        {
-            try_list.push(cm);
-        }
-        for c in ranked_candidates_for_agent(spec.key, &candidates, &skip_slugs)
-            .into_iter()
-            .take(3)
-        {
-            if !try_list.iter().any(|x| x.slug == c.slug) {
-                try_list.push(c);
-            }
-        }
-
-        for mkt in try_list.into_iter().take(2) {
-            let mc = MarketCandidate {
-                slug: &mkt.slug,
-                question: &mkt.question,
-                pm_yes: mkt.pm_yes,
-                yes_shares: 0.0,
-                no_shares: 0.0,
-                liquidity_b: 25.0,
-            };
-            let Ok(mut decision) = evaluate_upgraded_trade_decision(state, spec, bal, &mc).await
-            else {
-                continue;
-            };
-            if decision.final_usdc < 0.05 && decision.calibrated_confidence >= 60 {
-                decision.final_usdc = (bal * 0.02).clamp(0.10, 0.35);
-            }
-            if decision.final_usdc >= 0.05 && decision.final_usdc <= bal {
-                execute_agent_contract_buy(state, spec, &wid, &addr, &mkt, &decision).await;
-                break;
-            }
-        }
+    // 1) Creators run first sequentially so each publishes & seals a distinct signal topic
+    for spec in SWARM_AGENTS.iter().filter(|s| s.role == "creator") {
+        run_agent_pipeline(state, spec, &candidates).await;
     }
+
+    // 2) Traders run concurrently (each owns an isolated Circle SCA wallet)
+    let mut set = tokio::task::JoinSet::new();
+    for spec in SWARM_AGENTS.iter().filter(|s| s.role != "creator") {
+        let st = Arc::clone(state);
+        let cands = Arc::clone(&candidates);
+        set.spawn(async move {
+            run_agent_pipeline(&st, spec, &cands).await;
+        });
+    }
+    while set.join_next().await.is_some() {}
 }
 
 /// Resolve past-deadline markets whose Polymarket outcome is already final so Claim/Sell UI stays accurate.
