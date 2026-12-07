@@ -1850,21 +1850,50 @@ async fn trade_sell(
         );
     };
 
-    // Free on-chain pre-flight check before hitting Circle (prevents silent ESTIMATION_ERROR FAILED txs)
+    // Free on-chain + PulsCache pre-flight check before hitting Circle (prevents silent ESTIMATION_ERROR FAILED txs)
     let now_sec = (epoch_ms() / 1000) as u64;
+    let cached_mkt = state.puls_cache.market_by_contract(&contract_address);
+    let body_deadline = body
+        .get("deadline")
+        .and_then(|v| {
+            v.as_u64()
+                .or_else(|| v.as_f64().filter(|f| *f > 0.0).map(|f| f as u64))
+                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+        })
+        .unwrap_or(0);
+    let mut pre_resolved = cached_mkt
+        .as_ref()
+        .and_then(|c| c.get("resolved").and_then(Value::as_bool))
+        .unwrap_or(false);
+    let mut pre_deadline = cached_mkt
+        .as_ref()
+        .and_then(|c| c.get("deadline"))
+        .and_then(|v| {
+            v.as_u64()
+                .or_else(|| v.as_f64().filter(|f| *f > 0.0).map(|f| f as u64))
+                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+        })
+        .unwrap_or(0);
+    if pre_deadline == 0 {
+        pre_deadline = body_deadline;
+    }
     if let Ok(minfo) = arc::get_market_info_cached(&state, &contract_address).await {
-        if minfo.resolved {
-            return json_response(
-                StatusCode::BAD_REQUEST,
-                &json!({ "error": "Market is already resolved — please use Claim Winnings instead." }),
-            );
+        pre_resolved = pre_resolved || minfo.resolved;
+        if minfo.deadline > 0 {
+            pre_deadline = minfo.deadline;
         }
-        if minfo.deadline > 0 && minfo.deadline <= now_sec {
-            return json_response(
-                StatusCode::BAD_REQUEST,
-                &json!({ "error": "This market passed its deadline and is closed for trading while awaiting resolution." }),
-            );
-        }
+    }
+    if pre_resolved {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            &json!({ "error": "Market is already resolved — please use Claim Winnings instead." }),
+        );
+    }
+    if pre_deadline > 0 && pre_deadline <= now_sec {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            &json!({ "error": "This market passed its deadline and is closed for trading while awaiting resolution." }),
+        );
     }
 
     let is_yes = side == "YES";
