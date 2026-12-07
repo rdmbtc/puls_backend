@@ -1291,21 +1291,36 @@ async fn send_admin_tx(to: Address, calldata: Bytes, label: &str) -> Result<Stri
         let Ok(rpc_url) = raw_url.parse::<reqwest::Url>() else {
             continue;
         };
-        let provider = ProviderBuilder::new()
-            .wallet(wallet.clone())
-            .connect_http(rpc_url);
-        let tx = alloy::rpc::types::TransactionRequest::default()
-            .to(to)
-            .input(calldata.clone().into());
-        match provider.send_transaction(tx).await {
-            Ok(pending) => {
-                let rc = pending
-                    .get_receipt()
-                    .await
-                    .map_err(|e| format!("{label} receipt failed: {e}"))?;
-                return Ok(format!("{:#x}", rc.transaction_hash));
+        for attempt in 0..3 {
+            let provider = ProviderBuilder::new()
+                .wallet(wallet.clone())
+                .connect_http(rpc_url.clone());
+            let tx = alloy::rpc::types::TransactionRequest::default()
+                .to(to)
+                .input(calldata.clone().into());
+            match provider.send_transaction(tx).await {
+                Ok(pending) => {
+                    let rc = pending
+                        .get_receipt()
+                        .await
+                        .map_err(|e| format!("{label} receipt failed: {e}"))?;
+                    return Ok(format!("{:#x}", rc.transaction_hash));
+                }
+                Err(e) => {
+                    let msg = e.to_string();
+                    last_err = format!("{label} send failed on {raw_url}: {msg}");
+                    let non_retryable = msg.contains("revert")
+                        || msg.contains("Not yet")
+                        || msg.contains("Not owner")
+                        || msg.contains("Already");
+                    if non_retryable {
+                        return Err(last_err);
+                    }
+                    if attempt < 2 {
+                        tokio::time::sleep(Duration::from_millis(900 * (attempt + 1) as u64)).await;
+                    }
+                }
             }
-            Err(e) => last_err = format!("{label} send failed on {raw_url}: {e}"),
         }
     }
     Err(last_err)

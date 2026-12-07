@@ -243,6 +243,7 @@ async fn cmd_cleanup_markets(state: &Arc<AppState>, execute: bool) -> i32 {
                                 "{slug} -> {} ({tx_hash})",
                                 if outcome { "YES" } else { "NO" }
                             ));
+                            tokio::time::sleep(Duration::from_millis(450)).await;
                         }
                         Err(e) => failed.push(format!("{slug}: {e}")),
                     }
