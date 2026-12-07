@@ -443,12 +443,14 @@ pub async fn get_wallet_info(state: &AppState, wallet_id: &str) -> WalletInfo {
 
     let mut exact = "0".to_string();
     let mut balance = "0.00".to_string();
+    let mut verified_balance = false;
 
     match arc::get_usdc_balance_micro(state, &addr).await {
         Ok(raw) => {
             let val = (raw as f64) / 1_000_000.0;
             exact = val.to_string();
             balance = format!("{val:.2}");
+            verified_balance = true;
         }
         Err(_) => {
             if let Ok(bres) =
@@ -457,34 +459,38 @@ pub async fn get_wallet_info(state: &AppState, wallet_id: &str) -> WalletInfo {
                     .pointer("/data/tokenBalances")
                     .and_then(Value::as_array)
             {
-                for item in items {
-                    let sym = item
-                        .pointer("/token/symbol")
-                        .and_then(Value::as_str)
-                        .unwrap_or("");
-                    let taddr = item
-                        .pointer("/token/tokenAddress")
-                        .and_then(Value::as_str)
-                        .unwrap_or("");
-                    if sym.eq_ignore_ascii_case("USDC")
-                        || taddr.eq_ignore_ascii_case(arc::USDC_ADDRESS)
-                    {
-                        if let Some(amt_str) = item.get("amount").and_then(Value::as_str) {
-                            exact = amt_str.to_string();
-                            let num = amt_str.parse::<f64>().unwrap_or(0.0);
-                            balance = format!("{num:.2}");
-                        }
-                        break;
-                    }
+                let chosen = items
+                    .iter()
+                    .find(|item| {
+                        item.pointer("/token/tokenAddress")
+                            .and_then(Value::as_str)
+                            .is_some_and(|a| a.eq_ignore_ascii_case(arc::USDC_ADDRESS))
+                    })
+                    .or_else(|| {
+                        items.iter().find(|item| {
+                            item.pointer("/token/symbol")
+                                .and_then(Value::as_str)
+                                .is_some_and(|s| s.eq_ignore_ascii_case("USDC"))
+                        })
+                    });
+                if let Some(item) = chosen
+                    && let Some(amt_str) = item.get("amount").and_then(Value::as_str)
+                {
+                    exact = amt_str.to_string();
+                    let num = amt_str.parse::<f64>().unwrap_or(0.0);
+                    balance = format!("{num:.2}");
+                    verified_balance = true;
                 }
             }
         }
     }
 
-    state
-        .balance_cache
-        .set(addr.clone(), json!({ "balance": balance, "exact": exact }))
-        .await;
+    if verified_balance {
+        state
+            .balance_cache
+            .set(addr.clone(), json!({ "balance": balance, "exact": exact }))
+            .await;
+    }
 
     WalletInfo {
         wallet_id: wallet_id.to_string(),

@@ -274,34 +274,53 @@ pub async fn get_usdc_balance_micro(state: &AppState, address: &str) -> Result<u
         "params": [{ "to": USDC_ADDRESS, "data": hex_data }, "latest"],
     });
 
+    let mut decoded_ok = false;
+    let mut last_err = String::from("No Arc RPC URLs configured");
     for (idx, url) in urls.iter().enumerate() {
-        let Ok(resp) = state
-            .http
-            .post(url)
-            .timeout(Duration::from_secs(6))
-            .json(&payload)
-            .send()
-            .await
-        else {
-            continue;
-        };
-        if !resp.status().is_success() {
-            continue;
-        }
-        if let Ok(parsed) = resp.json::<Value>().await
-            && let Some(hex_res) = parsed.get("result").and_then(Value::as_str)
-            && let Ok(raw_bytes) = hex::decode(hex_res.strip_prefix("0x").unwrap_or(hex_res))
-            && let Ok(val) = IERC20::balanceOfCall::abi_decode_returns(&raw_bytes)
-        {
-            let micro = val.to::<u128>();
-            // Match server.js line 2045: if primary RPC returns 0, double-check public RPC.
-            if micro == 0 && idx + 1 < urls.len() {
+        for attempt in 0..3 {
+            let Ok(resp) = state
+                .http
+                .post(url)
+                .timeout(Duration::from_secs(6))
+                .json(&payload)
+                .send()
+                .await
+            else {
+                last_err = format!("RPC request error on {url}");
+                break;
+            };
+            let code = resp.status().as_u16();
+            if code == 429 && attempt < 2 {
+                last_err = format!("RPC HTTP 429 on {url}");
+                tokio::time::sleep(Duration::from_millis(450 * (attempt + 1) as u64)).await;
                 continue;
             }
-            return Ok(micro);
+            if !resp.status().is_success() {
+                last_err = format!("RPC HTTP {code} on {url}");
+                break;
+            }
+            if let Ok(parsed) = resp.json::<Value>().await
+                && let Some(hex_res) = parsed.get("result").and_then(Value::as_str)
+                && let Ok(raw_bytes) = hex::decode(hex_res.strip_prefix("0x").unwrap_or(hex_res))
+                && let Ok(val) = IERC20::balanceOfCall::abi_decode_returns(&raw_bytes)
+            {
+                let micro = val.to::<u128>();
+                decoded_ok = true;
+                // Match server.js line 2045: if primary RPC returns 0, double-check fallback RPC.
+                if micro == 0 && idx + 1 < urls.len() {
+                    break;
+                }
+                return Ok(micro);
+            }
+            last_err = format!("Invalid balanceOf JSON from {url}");
+            break;
         }
     }
-    Ok(0)
+    if decoded_ok {
+        Ok(0)
+    } else {
+        Err(last_err)
+    }
 }
 
 pub async fn read_allowance(state: &AppState, owner: &str, spender: &str) -> Result<U256, String> {

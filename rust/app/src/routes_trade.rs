@@ -390,12 +390,14 @@ async fn wallet_balance(
         {
             return json_response(StatusCode::OK, &cached);
         }
-        let balance = match arc::get_usdc_balance_micro(&state, addr).await {
-            Ok(micro) => format!("{:.2}", (micro as f64) / 1_000_000.0),
-            Err(_) => "0.00".to_string(),
+        let (balance, ok_bal) = match arc::get_usdc_balance_micro(&state, addr).await {
+            Ok(micro) => (format!("{:.2}", (micro as f64) / 1_000_000.0), true),
+            Err(_) => ("0.00".to_string(), false),
         };
         let out = json!({ "usdcBalance": balance });
-        state.valkey.set_json(&ck, &out, 15).await;
+        if ok_bal {
+            state.valkey.set_json(&ck, &out, 15).await;
+        }
         return json_response(StatusCode::OK, &out);
     }
 
