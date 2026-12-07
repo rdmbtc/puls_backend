@@ -295,8 +295,12 @@ pub async fn express_global_middleware(
     let mut resp = if is_streaming {
         next.run(req).await
     } else {
-        let timeout_ms = if path.starts_with("/api/demo") {
-            90_000
+        let timeout_ms = if path.starts_with("/api/demo")
+            || path.starts_with("/api/agents/walrus-purchase")
+            || path.ends_with("/walrus-buy")
+            || path.starts_with("/api/auth/google/exchange")
+        {
+            95_000
         } else if path.starts_with("/api/trade")
             || path.starts_with("/api/agent/chat")
             || path.starts_with("/api/rpc-proxy")
