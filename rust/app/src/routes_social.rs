@@ -28,6 +28,9 @@ pub struct BlogQuery {
 pub struct CommentsQuery {
     pub target_type: Option<String>,
     pub target_id: Option<String>,
+    pub limit: Option<i64>,
+    #[serde(rename = "userId")]
+    pub user_id: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -439,8 +442,78 @@ async fn tips_send(
     }
 }
 
+fn build_comment_author(uid: &str, profile: Option<&(Option<String>, Option<String>)>) -> Value {
+    let is_agent = uid == "house_pulse" || uid.starts_with("agent_");
+    let display_name = profile
+        .and_then(|(dn, _)| dn.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            if is_agent {
+                resolve_agent_display_name(uid)
+            } else if uid.len() > 14 {
+                format!("Trader {}...{}", &uid[..6], &uid[uid.len() - 4..])
+            } else {
+                format!("Trader {uid}")
+            }
+        });
+    let avatar_url = profile
+        .and_then(|(_, av)| av.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    json!({
+        "id": uid,
+        "displayName": display_name,
+        "avatarUrl": avatar_url,
+        "isAgent": is_agent,
+    })
+}
+
+fn nest_comment_replies(flat: Vec<Value>) -> Vec<Value> {
+    let mut by_id: HashMap<String, usize> = HashMap::new();
+    let mut roots: Vec<Value> = Vec::new();
+    let mut orphan_or_replies: Vec<(Option<String>, Value)> = Vec::new();
+
+    for mut item in flat {
+        if item.get("replies").is_none()
+            && let Some(obj) = item.as_object_mut()
+        {
+            obj.insert("replies".to_string(), json!([]));
+        }
+        let pid = item
+            .get("parentId")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        if pid.is_none() {
+            if let Some(id) = item.get("id").and_then(Value::as_str) {
+                by_id.insert(id.to_string(), roots.len());
+            }
+            roots.push(item);
+        } else {
+            orphan_or_replies.push((pid, item));
+        }
+    }
+
+    for (pid, reply) in orphan_or_replies {
+        if let Some(ref parent_id) = pid
+            && let Some(&idx) = by_id.get(parent_id)
+            && let Some(arr) = roots[idx].get_mut("replies").and_then(Value::as_array_mut)
+        {
+            arr.push(reply);
+        } else {
+            roots.push(reply);
+        }
+    }
+    roots
+}
+
 async fn comments_list(
     Extension(state): Extension<Arc<AppState>>,
+    headers: HeaderMap,
     Query(q): Query<CommentsQuery>,
 ) -> Response {
     let ttype = q.target_type.unwrap_or_default().trim().to_lowercase();
@@ -451,20 +524,111 @@ async fn comments_list(
             &json!({ "error": "target_type and target_id required" }),
         );
     }
-    let mut comments = Vec::new();
+    let target_ids: Vec<String> = tid
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    if target_ids.is_empty() {
+        return json_response(StatusCode::OK, &json!({ "comments": [] }));
+    }
+    let limit = q.limit.unwrap_or(100).clamp(1, 200);
+    let viewer_id = auth::authenticate_user(&state, &headers, None, q.user_id.as_deref(), None, None)
+        .await
+        .ok()
+        .map(|u| u.user_id);
+
+    let mut flat = Vec::new();
     if let Some(pool) = state.pg.as_ref()
-        && let Ok(rows) = sqlx::query(
-            "SELECT * FROM comments WHERE target_type = $1 AND target_id = $2 ORDER BY created_at ASC LIMIT 200",
+        && let Ok(rows) = sqlx::query_as::<
+            _,
+            (
+                String,
+                String,
+                String,
+                String,
+                String,
+                Option<String>,
+                chrono::DateTime<chrono::Utc>,
+            ),
+        >(
+            "SELECT id::text, user_id, target_type, target_id, body, parent_id::text, created_at \
+             FROM comments \
+             WHERE target_type = $1 AND target_id = ANY($2) AND COALESCE(deleted, false) = false \
+             ORDER BY created_at ASC LIMIT $3",
         )
         .bind(&ttype)
-        .bind(&tid)
+        .bind(&target_ids)
+        .bind(limit)
         .fetch_all(pool)
         .await
     {
-        for r in rows {
-            comments.push(crate::db::pg_row_to_json(&r));
+        let comment_ids: Vec<String> = rows.iter().map(|r| r.0.clone()).collect();
+        let user_ids: Vec<String> = rows
+            .iter()
+            .map(|r| r.1.clone())
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+
+        let mut likes_map: HashMap<String, (i64, bool)> = HashMap::new();
+        if !comment_ids.is_empty()
+            && let Ok(lrows) = sqlx::query_as::<_, (String, i64, bool)>(
+                "SELECT comment_id::text, COUNT(*)::bigint, \
+                        COALESCE(BOOL_OR(user_id = $2), false) \
+                 FROM comment_likes \
+                 WHERE comment_id::text = ANY($1) \
+                 GROUP BY comment_id::text",
+            )
+            .bind(&comment_ids)
+            .bind(viewer_id.as_deref().unwrap_or(""))
+            .fetch_all(pool)
+            .await
+        {
+            for (cid, cnt, liked) in lrows {
+                likes_map.insert(cid, (cnt, liked));
+            }
+        }
+
+        let mut profiles_map: HashMap<String, (Option<String>, Option<String>)> = HashMap::new();
+        if !user_ids.is_empty()
+            && let Ok(prows) = sqlx::query_as::<_, (String, Option<String>, Option<String>)>(
+                "SELECT user_id, display_name, avatar_url FROM profiles WHERE user_id = ANY($1)",
+            )
+            .bind(&user_ids)
+            .fetch_all(pool)
+            .await
+        {
+            for (uid, dn, av) in prows {
+                profiles_map.insert(uid, (dn, av));
+            }
+        }
+
+        for (id, uid, target_type, target_id, body, parent_id, created_at) in rows {
+            let author = build_comment_author(&uid, profiles_map.get(&uid));
+            let (like_count, liked_by_me) = likes_map.get(&id).copied().unwrap_or((0, false));
+            let is_mine = viewer_id.as_deref() == Some(uid.as_str());
+            let created_iso = created_at.to_rfc3339();
+            flat.push(json!({
+                "id": id,
+                "user_id": uid,
+                "target_type": target_type,
+                "target_id": target_id,
+                "body": body,
+                "parentId": parent_id,
+                "created_at": created_iso,
+                "createdAt": created_iso,
+                "likeCount": like_count,
+                "likedByMe": liked_by_me,
+                "isMine": is_mine,
+                "author": author,
+                "replies": [],
+            }));
         }
     }
+
+    let comments = nest_comment_replies(flat);
     json_response(StatusCode::OK, &json!({ "comments": comments }))
 }
 
@@ -523,7 +687,29 @@ async fn comments_create(
     .await
     {
         Ok(row) => {
-            let c = crate::db::pg_row_to_json(&row);
+            let mut c = crate::db::pg_row_to_json(&row);
+            let prof = sqlx::query_as::<_, (Option<String>, Option<String>)>(
+                "SELECT display_name, avatar_url FROM profiles WHERE user_id = $1 LIMIT 1",
+            )
+            .bind(&user.user_id)
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten();
+            let author = build_comment_author(&user.user_id, prof.as_ref());
+            if let Some(obj) = c.as_object_mut() {
+                if let Some(ca) = obj.get("created_at").cloned() {
+                    obj.insert("createdAt".to_string(), ca);
+                }
+                if let Some(pid) = obj.get("parent_id").cloned() {
+                    obj.insert("parentId".to_string(), pid);
+                }
+                obj.insert("likeCount".to_string(), json!(0));
+                obj.insert("likedByMe".to_string(), json!(false));
+                obj.insert("isMine".to_string(), json!(true));
+                obj.insert("author".to_string(), author);
+                obj.insert("replies".to_string(), json!([]));
+            }
             state.emit_event(events::COMMENT_CREATED, c.clone());
             json_response(StatusCode::CREATED, &json!({ "ok": true, "comment": c }))
         }
@@ -2023,4 +2209,33 @@ async fn agents_bonds_report(Extension(state): Extension<Arc<AppState>>) -> Resp
         StatusCode::OK,
         &json!({ "agents": report, "totalBonds": total_bonds }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn comment_author_and_reply_nesting_handle_agents_and_users() {
+        let agent = build_comment_author("agent_swarm_atlas", None);
+        assert_eq!(agent["isAgent"], json!(true));
+        assert_eq!(agent["displayName"], json!("Atlas 📈"));
+
+        let trader = build_comment_author("0x1234567890abcdef1234", None);
+        assert_eq!(trader["isAgent"], json!(false));
+        assert_eq!(trader["displayName"], json!("Trader 0x1234...1234"));
+
+        let prof = (Some("Alice".to_string()), Some("https://img.example/a.png".to_string()));
+        let human = build_comment_author("user-1", Some(&prof));
+        assert_eq!(human["displayName"], json!("Alice"));
+        assert_eq!(human["avatarUrl"], json!("https://img.example/a.png"));
+
+        let flat = vec![
+            json!({ "id": "c1", "parentId": null, "body": "root" }),
+            json!({ "id": "c2", "parentId": "c1", "body": "child" }),
+        ];
+        let nested = nest_comment_replies(flat);
+        assert_eq!(nested.len(), 1);
+        assert_eq!(nested[0]["replies"][0]["id"], json!("c2"));
+    }
 }

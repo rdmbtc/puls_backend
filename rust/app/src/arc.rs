@@ -1222,6 +1222,9 @@ pub async fn fetch_gamma(state: &AppState, path: &str) -> Result<Value, String> 
                     last_err = "Gamma HTTP 429 rate limited".to_string();
                     continue;
                 }
+                if resp.status().as_u16() == 404 {
+                    return Err("Gamma HTTP 404".to_string());
+                }
                 if !resp.status().is_success() {
                     last_err = format!("Gamma HTTP {}", resp.status());
                 } else if let Ok(data) = resp.json::<Value>().await {
@@ -1356,4 +1359,144 @@ pub async fn send_treasury_memo_transfer(
     .abi_encode();
 
     send_admin_tx(memo_contract, Bytes::from(call), "Treasury memo transfer").await
+}
+
+/// Fetch a single Gamma market by slug, trying `/markets?slug=` first (open/active)
+/// and falling back to `/markets/slug/{slug}` (which still returns closed/archived Polymarket markets).
+pub async fn fetch_gamma_market_by_slug(
+    state: &AppState,
+    slug: &str,
+) -> Result<Option<Value>, String> {
+    let list_res = fetch_gamma(state, &format!("/markets?slug={slug}")).await;
+    if let Ok(Value::Array(arr)) = &list_res
+        && let Some(first) = arr.first()
+    {
+        return Ok(Some(first.clone()));
+    }
+    match fetch_gamma(state, &format!("/markets/slug/{slug}")).await {
+        Ok(Value::Object(obj)) if !obj.is_empty() => Ok(Some(Value::Object(obj))),
+        Ok(Value::Array(arr)) => Ok(arr.into_iter().next()),
+        Ok(_) => Ok(None),
+        Err(e) if e.contains("404") => match list_res {
+            Ok(_) => Ok(None),
+            Err(le) if !le.contains("404") => Err(le),
+            Err(_) => Ok(None),
+        },
+        Err(e) => Err(e),
+    }
+}
+
+/// Parse RFC3339, Gamma space-separated UTC (`YYYY-MM-DD HH:MM:SS+00`), or plain `YYYY-MM-DD`.
+pub(crate) fn parse_gamma_ts(raw: &str) -> Option<i64> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(s) {
+        return Some(dt.timestamp());
+    }
+    for fmt in [
+        "%Y-%m-%d %H:%M:%S%#z",
+        "%Y-%m-%d %H:%M:%S%.f%#z",
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%d %H:%M:%S",
+    ] {
+        if let Ok(dt) = chrono::DateTime::parse_from_str(s, fmt) {
+            return Some(dt.timestamp());
+        }
+        if let Ok(ndt) = chrono::NaiveDateTime::parse_from_str(s, fmt) {
+            return Some(ndt.and_utc().timestamp());
+        }
+    }
+    if s.len() == 10
+        && let Ok(d) = chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
+        && let Some(ndt) = d.and_hms_opt(23, 59, 59)
+    {
+        return Some(ndt.and_utc().timestamp());
+    }
+    None
+}
+
+/// Returns `true` when `slug` embeds an event/fixture date (`-YYYY-MM-DD`) from 2024+
+/// whose end-of-day UTC plus a 48h grace buffer has already elapsed.
+pub fn slug_event_date_passed(slug: &str, now_sec: i64) -> bool {
+    let parts: Vec<&str> = slug.split('-').collect();
+    for w in parts.windows(3) {
+        if w[0].len() == 4
+            && w[1].len() == 2
+            && w[2].len() == 2
+            && let (Ok(y), Ok(m), Ok(d)) = (
+                w[0].parse::<i32>(),
+                w[1].parse::<u32>(),
+                w[2].parse::<u32>(),
+            )
+            && (2024..=2035).contains(&y)
+            && let Some(date) = chrono::NaiveDate::from_ymd_opt(y, m, d)
+            && let Some(eod) = date.and_hms_opt(23, 59, 59)
+            && eod.and_utc().timestamp() + 2 * 86_400 < now_sec
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Shared staleness guard for Polymarket Gamma feeds (catches closed/ended markets,
+/// elapsed `endDate`/`gameStartTime`, and stale fixture dates left `closed=false` by Polymarket).
+pub fn is_stale_gamma_market(m: &Value, slug: &str, now_sec: i64) -> bool {
+    if m.get("ended").and_then(Value::as_bool) == Some(true)
+        || m.get("closed").and_then(Value::as_bool) == Some(true)
+        || m.get("resolved").and_then(Value::as_bool) == Some(true)
+        || m.get("finishedTimestamp").is_some_and(|v| !v.is_null())
+    {
+        return true;
+    }
+    if let Some(end_raw) = m
+        .get("endDate")
+        .or_else(|| m.get("endDateIso"))
+        .and_then(Value::as_str)
+        && parse_gamma_ts(end_raw).is_some_and(|ts| ts <= now_sec)
+    {
+        return true;
+    }
+    if let Some(gs) = m.get("gameStartTime").and_then(Value::as_str)
+        && parse_gamma_ts(gs).is_some_and(|ts| ts + 12 * 3600 < now_sec)
+    {
+        return true;
+    }
+    slug_event_date_passed(slug, now_sec)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stale_gamma_guard_catches_past_match_slugs_and_keeps_future() {
+        // Simulated clock: 2026-12-07T14:00:00Z
+        let now_sec = 1_796_652_000_i64;
+        let stale_sports = json!({
+            "closed": false,
+            "endDate": "2026-12-21T00:00:00Z",
+            "gameStartTime": "2026-10-16 15:00:00+00"
+        });
+        assert!(is_stale_gamma_market(
+            &stale_sports,
+            "spl-riy-hil-2026-10-16-exact-score-4-5",
+            now_sec
+        ));
+        assert!(slug_event_date_passed(
+            "enl-scu-fgr-2026-10-03-more-goals",
+            now_sec
+        ));
+        let active_future = json!({
+            "closed": false,
+            "endDate": "2027-01-31T23:59:59Z"
+        });
+        assert!(!is_stale_gamma_market(
+            &active_future,
+            "btc-above-150k-2027-01-31",
+            now_sec
+        ));
+    }
 }

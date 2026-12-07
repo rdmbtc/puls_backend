@@ -536,20 +536,21 @@ async fn fetch_live_gamma_candidates(state: &AppState) -> Vec<GammaCandidate> {
         let Some(slug) = m.get("slug").and_then(Value::as_str).map(str::to_string) else {
             continue;
         };
-        if state
-            .puls_cache
-            .market_by_slug(&slug)
-            .and_then(|c| c.get("resolved").and_then(Value::as_bool))
-            == Some(true)
-        {
+        if state.puls_cache.market_by_slug(&slug).is_some_and(|c| {
+            c.get("resolved").and_then(Value::as_bool) == Some(true)
+                || c.get("archived").and_then(Value::as_bool) == Some(true)
+        }) {
+            continue;
+        }
+        if arc::is_stale_gamma_market(&m, &slug, now_sec as i64) {
             continue;
         }
         let parsed_dl = m
             .get("endDate")
             .or_else(|| m.get("endDateIso"))
             .and_then(Value::as_str)
-            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-            .map(|dt| dt.timestamp().max(0) as u64);
+            .and_then(arc::parse_gamma_ts)
+            .map(|ts| ts.max(0) as u64);
         if let Some(dl) = parsed_dl
             && dl <= min_deadline
         {
@@ -1577,14 +1578,14 @@ async fn resolve_expired_markets_batch(state: &AppState) {
         return;
     };
     let now_sec = (epoch_ms() / 1000).max(0);
-    let Ok(rows) = sqlx::query_as::<_, (String, String)>(
-        "SELECT slug, contract_address FROM deployed_markets \
+    let Ok(rows) = sqlx::query_as::<_, (String, String, i64)>(
+        "SELECT slug, contract_address, COALESCE(deadline, 0)::bigint FROM deployed_markets \
          WHERE COALESCE(resolved, false) = false \
            AND COALESCE(archived, false) = false \
            AND deadline < $1 \
-         ORDER BY deadline DESC LIMIT 12",
+         ORDER BY deadline DESC LIMIT 50",
     )
-    .bind(now_sec)
+    .bind(now_sec.saturating_sub(5))
     .fetch_all(pool)
     .await
     else {
@@ -1594,13 +1595,15 @@ async fn resolve_expired_markets_batch(state: &AppState) {
         return;
     }
 
-    let contracts: Vec<String> = rows.iter().map(|(_, ca)| ca.clone()).collect();
+    let contracts: Vec<String> = rows.iter().map(|(_, ca, _)| ca.clone()).collect();
     let chain_map = arc::batch_get_market_info(state, &contracts).await;
     let has_admin = arc::admin_signer().is_some();
+    let mut changed = false;
 
-    for (slug, contract) in rows {
+    for (slug, contract, deadline) in rows {
         let low = contract.to_lowercase();
-        if let Some(info) = chain_map.get(&low)
+        let chain_info = chain_map.get(&low);
+        if let Some(info) = chain_info
             && info.resolved
         {
             let _ = sqlx::query(
@@ -1614,29 +1617,55 @@ async fn resolve_expired_markets_batch(state: &AppState) {
                 events::MARKET_RESOLVED,
                 json!({ "slug": slug, "outcome": info.outcome }),
             );
+            changed = true;
             continue;
         }
+        let positions_micro = chain_info
+            .map(|i| i.yes_outstanding.saturating_add(i.no_outstanding))
+            .unwrap_or(0);
         if !has_admin {
             continue;
         }
-        if let Ok(g) = arc::fetch_gamma(state, &format!("/markets?slug={slug}")).await
-            && let GammaResolution::Resolvable(outcome) = ops::parse_gamma_resolution(&g)
-            && arc::resolve_market_onchain(&contract, outcome).await.is_ok()
-        {
-            let _ = sqlx::query(
-                "UPDATE deployed_markets SET resolved = true, outcome = $1 WHERE slug = $2",
-            )
-            .bind(outcome)
-            .bind(&slug)
-            .execute(pool)
-            .await;
-            state.market_info_cache.invalidate(&low).await;
-            state.emit_event(
-                events::MARKET_RESOLVED,
-                json!({ "slug": slug, "outcome": outcome }),
-            );
-            info!("[workers] auto-resolved expired market {slug} -> {}", if outcome { "YES" } else { "NO" });
+        match arc::fetch_gamma_market_by_slug(state, &slug).await {
+            Ok(Some(g)) => {
+                if let GammaResolution::Resolvable(outcome) = ops::parse_gamma_resolution(&g)
+                    && arc::resolve_market_onchain(&contract, outcome).await.is_ok()
+                {
+                    let _ = sqlx::query(
+                        "UPDATE deployed_markets SET resolved = true, outcome = $1 WHERE slug = $2",
+                    )
+                    .bind(outcome)
+                    .bind(&slug)
+                    .execute(pool)
+                    .await;
+                    state.market_info_cache.invalidate(&low).await;
+                    state.emit_event(
+                        events::MARKET_RESOLVED,
+                        json!({ "slug": slug, "outcome": outcome }),
+                    );
+                    changed = true;
+                    info!(
+                        "[workers] auto-resolved expired market {slug} -> {}",
+                        if outcome { "YES" } else { "NO" }
+                    );
+                }
+            }
+            Ok(None) if now_sec - deadline > 3600 && positions_micro == 0 => {
+                let _ =
+                    sqlx::query("UPDATE deployed_markets SET archived = true WHERE slug = $1")
+                        .bind(&slug)
+                        .execute(pool)
+                        .await;
+                state.emit_event(events::MARKET_ARCHIVED, json!({ "slug": slug }));
+                changed = true;
+                info!("[workers] archived empty vanished expired market {slug}");
+            }
+            _ => {}
         }
+        tokio::time::sleep(Duration::from_millis(80)).await;
+    }
+    if changed {
+        state.valkey.del_prefix("v1:markets:").await;
     }
 }
 

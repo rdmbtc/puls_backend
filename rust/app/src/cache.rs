@@ -627,6 +627,29 @@ impl ValkeyCache {
         }
         g.insert(key.to_string(), (Instant::now(), val));
     }
+
+    pub async fn del_prefix(&self, prefix: &str) {
+        {
+            let mut g = self.l1.lock().expect("l1 mutex poisoned");
+            g.retain(|k, _| !k.starts_with(prefix));
+        }
+        let Some(mgr) = self.conn.clone() else {
+            return;
+        };
+        let mut scan_cmd = redis::cmd("KEYS");
+        scan_cmd.arg(format!("{prefix}*"));
+        if let Ok(keys) = Self::query_with_retry::<Vec<String>>(mgr.clone(), &scan_cmd).await
+            && !keys.is_empty()
+        {
+            let mut del_cmd = redis::cmd("DEL");
+            for k in &keys {
+                del_cmd.arg(k);
+            }
+            if let Err(e) = Self::query_with_retry::<()>(mgr, &del_cmd).await {
+                warn!("[valkey] del_prefix error for {prefix}: {e}");
+            }
+        }
+    }
 }
 
 #[cfg(test)]

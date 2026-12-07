@@ -90,15 +90,22 @@ Ops Commands:
     );
 }
 
-pub(crate) fn parse_gamma_resolution(list: &Value) -> GammaResolution {
-    let Some(arr) = list.as_array() else {
-        return GammaResolution::Gone;
+pub(crate) fn parse_gamma_resolution(list_or_obj: &Value) -> GammaResolution {
+    let m = match list_or_obj {
+        Value::Array(arr) => match arr.first() {
+            Some(first) => first,
+            None => return GammaResolution::Gone,
+        },
+        Value::Object(obj) if !obj.is_empty() => list_or_obj,
+        _ => return GammaResolution::Gone,
     };
-    let Some(m) = arr.first() else {
-        return GammaResolution::Gone;
-    };
+    let uma_resolved = m
+        .get("umaResolutionStatus")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s.eq_ignore_ascii_case("resolved"));
     let closed = m.get("closed").and_then(Value::as_bool) == Some(true)
-        || m.get("resolved").and_then(Value::as_bool) == Some(true);
+        || m.get("resolved").and_then(Value::as_bool) == Some(true)
+        || uma_resolved;
     if !closed {
         return GammaResolution::Open;
     }
@@ -144,14 +151,14 @@ async fn cmd_cleanup_markets(state: &Arc<AppState>, execute: bool) -> i32 {
         .unwrap_or_default()
         .as_secs() as i64;
 
-    let rows = match sqlx::query_as::<_, (String, String)>(
-        "SELECT slug, contract_address FROM deployed_markets \
+    let rows = match sqlx::query_as::<_, (String, String, i64, bool, bool)>(
+        "SELECT slug, contract_address, COALESCE(deadline, 0)::bigint, \
+                COALESCE(is_user_created, false), COALESCE(created_by_agent, false) \
+         FROM deployed_markets \
          WHERE COALESCE(resolved, false) = false \
            AND COALESCE(archived, false) = false \
-           AND deadline < $1 \
          ORDER BY deadline ASC LIMIT 1000",
     )
-    .bind(now_sec)
     .fetch_all(pool)
     .await
     {
@@ -163,24 +170,26 @@ async fn cmd_cleanup_markets(state: &Arc<AppState>, execute: bool) -> i32 {
     };
 
     println!(
-        "{} stale market(s) past deadline. Mode: {}",
+        "{} unresolved market(s) inspected. Mode: {}",
         rows.len(),
         if execute { "EXECUTE" } else { "DRY RUN" }
     );
 
     let mut resolved = Vec::new();
     let mut archived = Vec::new();
+    let mut active_kept = Vec::new();
     let mut failed = Vec::new();
 
-    for (slug, contract) in rows {
-        let gamma_res = match arc::fetch_gamma(state, &format!("/markets?slug={slug}")).await {
-            Ok(v) => parse_gamma_resolution(&v),
-            Err(_) => GammaResolution::FetchError,
-        };
-        tokio::time::sleep(Duration::from_millis(120)).await;
-
+    for (slug, contract, db_deadline, is_user_created, created_by_agent) in rows {
+        let chain_info = arc::get_market_info_cached(state, &contract).await.ok();
         let mut positions_micro: u128 = 0;
-        if let Ok(info) = arc::get_market_info_cached(state, &contract).await {
+        let effective_deadline = chain_info
+            .as_ref()
+            .and_then(|i| i64::try_from(i.deadline).ok())
+            .filter(|&d| d > 0)
+            .unwrap_or(db_deadline);
+
+        if let Some(ref info) = chain_info {
             if info.resolved {
                 if execute
                     && let Err(e) = sqlx::query(
@@ -200,32 +209,81 @@ async fn cmd_cleanup_markets(state: &Arc<AppState>, execute: bool) -> i32 {
             positions_micro = info.yes_outstanding.saturating_add(info.no_outstanding);
         }
 
-        if let GammaResolution::Resolvable(outcome) = gamma_res {
-            if execute {
-                match arc::resolve_market_onchain(&contract, outcome).await {
-                    Ok(tx_hash) => {
-                        if let Err(e) = sqlx::query(
-                            "UPDATE deployed_markets SET resolved = true, outcome = $1 WHERE slug = $2",
-                        )
-                        .bind(outcome)
-                        .bind(&slug)
-                        .execute(pool)
-                        .await
-                        {
-                            failed.push(format!("{slug}: DB update failed after {tx_hash}: {e}"));
-                            continue;
+        let (gamma_res, stale_meta) = match arc::fetch_gamma_market_by_slug(state, &slug).await {
+            Ok(Some(m)) => (
+                parse_gamma_resolution(&m),
+                arc::is_stale_gamma_market(&m, &slug, now_sec),
+            ),
+            Ok(None) => (
+                GammaResolution::Gone,
+                arc::slug_event_date_passed(&slug, now_sec),
+            ),
+            Err(_) => (GammaResolution::FetchError, false),
+        };
+        tokio::time::sleep(Duration::from_millis(80)).await;
+
+        let past_deadline = effective_deadline <= now_sec.saturating_sub(5);
+        if past_deadline {
+            if let GammaResolution::Resolvable(outcome) = gamma_res {
+                if execute {
+                    match arc::resolve_market_onchain(&contract, outcome).await {
+                        Ok(tx_hash) => {
+                            if let Err(e) = sqlx::query(
+                                "UPDATE deployed_markets SET resolved = true, outcome = $1 WHERE slug = $2",
+                            )
+                            .bind(outcome)
+                            .bind(&slug)
+                            .execute(pool)
+                            .await
+                            {
+                                failed.push(format!("{slug}: DB update failed after {tx_hash}: {e}"));
+                                continue;
+                            }
+                            resolved.push(format!(
+                                "{slug} -> {} ({tx_hash})",
+                                if outcome { "YES" } else { "NO" }
+                            ));
                         }
-                        resolved.push(format!(
-                            "{slug} -> {} ({tx_hash})",
-                            if outcome { "YES" } else { "NO" }
-                        ));
+                        Err(e) => failed.push(format!("{slug}: {e}")),
                     }
-                    Err(e) => failed.push(format!("{slug}: {e}")),
+                } else {
+                    resolved.push(format!("{slug} -> {}", if outcome { "YES" } else { "NO" }));
                 }
             } else {
-                resolved.push(format!("{slug} -> {}", if outcome { "YES" } else { "NO" }));
+                if execute
+                    && let Err(e) =
+                        sqlx::query("UPDATE deployed_markets SET archived = true WHERE slug = $1")
+                            .bind(&slug)
+                            .execute(pool)
+                            .await
+                {
+                    failed.push(format!("{slug}: archive failed: {e}"));
+                    continue;
+                }
+                let pos_note = if positions_micro > 0 {
+                    format!(", {:.2} shares outstanding", (positions_micro as f64) / 1e6)
+                } else {
+                    String::new()
+                };
+                archived.push(format!(
+                    "{slug} (expired, {}{pos_note})",
+                    gamma_res.label()
+                ));
             }
-        } else {
+            continue;
+        }
+
+        // Future contract deadline: only archive mirrored Polymarket entries that already
+        // closed/vanished on Gamma or embed an elapsed fixture date; keep live native & future PM markets.
+        let is_native = is_user_created || created_by_agent;
+        let should_archive_future = (!is_native
+            && (matches!(
+                gamma_res,
+                GammaResolution::Resolvable(_) | GammaResolution::Gone
+            ) || stale_meta))
+            || (is_native && arc::slug_event_date_passed(&slug, now_sec));
+
+        if should_archive_future {
             if execute
                 && let Err(e) =
                     sqlx::query("UPDATE deployed_markets SET archived = true WHERE slug = $1")
@@ -241,8 +299,17 @@ async fn cmd_cleanup_markets(state: &Arc<AppState>, execute: bool) -> i32 {
             } else {
                 String::new()
             };
-            archived.push(format!("{slug} ({}{pos_note})", gamma_res.label()));
+            archived.push(format!(
+                "{slug} (future dl={effective_deadline}, stale/settled: {}{pos_note})",
+                gamma_res.label()
+            ));
+        } else {
+            active_kept.push(format!("{slug} (dl={effective_deadline})"));
         }
+    }
+
+    if execute {
+        state.valkey.del_prefix("v1:markets:").await;
     }
 
     println!(
@@ -261,6 +328,7 @@ async fn cmd_cleanup_markets(state: &Arc<AppState>, execute: bool) -> i32 {
     for s in &archived {
         println!("  [--] {s}");
     }
+    println!("Kept active: {}", active_kept.len());
     println!("Failed: {}", failed.len());
     for s in &failed {
         println!("  [!!] {s}");
@@ -597,6 +665,16 @@ mod tests {
         let open = json!([{ "closed": false, "outcomePrices": "[\"0.99\",\"0.01\"]" }]);
         assert_eq!(parse_gamma_resolution(&open), GammaResolution::Open);
         assert_eq!(parse_gamma_resolution(&json!([])), GammaResolution::Gone);
+
+        let single_obj = json!({
+            "closed": true,
+            "umaResolutionStatus": "resolved",
+            "outcomePrices": ["0", "1"]
+        });
+        assert_eq!(
+            parse_gamma_resolution(&single_obj),
+            GammaResolution::Resolvable(false)
+        );
     }
 
     #[test]

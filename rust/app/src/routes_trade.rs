@@ -683,6 +683,7 @@ async fn markets_list(
 
     let (trade_agg, comment_agg) = get_market_activity_agg(&state).await;
     let now_ms = epoch_ms();
+    let now_sec = (now_ms / 1000).max(0);
     let mut merged: Vec<Value> = Vec::new();
 
     for row in state.puls_cache.all_markets() {
@@ -699,6 +700,9 @@ async fn markets_list(
             continue;
         }
         let slug = row.get("slug").and_then(Value::as_str).unwrap_or("");
+        if arc::slug_event_date_passed(slug, now_sec) {
+            continue;
+        }
         let ca = row
             .get("contract_address")
             .and_then(Value::as_str)
@@ -763,15 +767,22 @@ async fn markets_list(
     );
     if let Ok(Value::Array(pm_list)) = arc::fetch_gamma(&state, &gamma_path).await {
         for mut j in pm_list {
-            let Some(obj) = j.as_object_mut() else {
-                continue;
-            };
-            let slug = obj
+            let slug = j
                 .get("slug")
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string();
             let cached = state.puls_cache.market_by_slug(&slug);
+            let cached_archived = cached
+                .as_ref()
+                .and_then(|c| c.get("archived").and_then(Value::as_bool))
+                == Some(true);
+            if cached_archived || arc::is_stale_gamma_market(&j, &slug, now_sec) {
+                continue;
+            }
+            let Some(obj) = j.as_object_mut() else {
+                continue;
+            };
             let mut contract_addr: Value = Value::Null;
             let mut resolved = false;
             let mut outcome: Value = Value::Null;
@@ -800,6 +811,9 @@ async fn markets_list(
                     outcome = json!(info.outcome);
                 }
             }
+            if resolved {
+                continue;
+            }
 
             let pm_yes = obj
                 .get("outcomePrices")
@@ -813,21 +827,6 @@ async fn markets_list(
                     })
                 });
             let (shown_yes, shown_no) = arc::display_prices(oc_yes, pm_yes);
-
-            let end_raw = obj
-                .get("endDate")
-                .or_else(|| obj.get("endDateIso"))
-                .and_then(Value::as_str);
-            let deadline_passed = end_raw
-                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-                .is_some_and(|dt| dt.timestamp_millis() < now_ms);
-            let event_ended = obj.get("ended").and_then(Value::as_bool) == Some(true)
-                || obj.get("finishedTimestamp").is_some_and(|v| !v.is_null())
-                || resolved
-                || deadline_passed;
-            if event_ended {
-                continue;
-            }
 
             let accepting = obj.get("acceptingOrders").and_then(Value::as_bool) != Some(false);
             let mut img_url = obj
@@ -1135,23 +1134,22 @@ async fn market_activate(
         );
     };
 
-    if let Ok(Value::Array(arr)) = arc::fetch_gamma(&state, &format!("/markets?slug={slug}")).await
-    {
-        if arr.is_empty() {
+    match arc::fetch_gamma_market_by_slug(&state, &slug).await {
+        Ok(Some(pm)) => {
+            if arc::is_stale_gamma_market(&pm, &slug, epoch_ms() / 1000) {
+                return json_response(
+                    StatusCode::BAD_REQUEST,
+                    &json!({ "error": "Invalid market slug: Market is closed, expired, or resolved" }),
+                );
+            }
+        }
+        Ok(None) => {
             return json_response(
                 StatusCode::BAD_REQUEST,
                 &json!({ "error": "Invalid market slug: Not found on Polymarket" }),
             );
         }
-        let pm = &arr[0];
-        if pm.get("closed").and_then(Value::as_bool) == Some(true)
-            || pm.get("resolved").and_then(Value::as_bool) == Some(true)
-        {
-            return json_response(
-                StatusCode::BAD_REQUEST,
-                &json!({ "error": "Invalid market slug: Market is closed or resolved" }),
-            );
-        }
+        Err(_) => {}
     }
 
     match arc::get_or_deploy_market(&state, &slug, deadline).await {
@@ -1437,21 +1435,42 @@ async fn market_resolution_status(
     let cached = state.puls_cache.market_by_slug(slug);
     let ca = cached
         .as_ref()
-        .and_then(|c| c.get("contract_address").cloned())
-        .unwrap_or(Value::Null);
-    let resolved = cached
+        .and_then(|c| c.get("contract_address").and_then(Value::as_str))
+        .unwrap_or("");
+    let mut resolved = cached
         .as_ref()
         .and_then(|c| c.get("resolved").and_then(Value::as_bool))
         .unwrap_or(false);
-    let outcome = cached
+    let mut outcome = cached
         .as_ref()
         .and_then(|c| c.get("outcome").cloned())
         .unwrap_or(Value::Null);
+    if !resolved
+        && !ca.is_empty()
+        && let Ok(info) = arc::get_market_info_cached(&state, ca).await
+        && info.resolved
+    {
+        resolved = true;
+        outcome = Value::Bool(info.outcome);
+        if let Some(pool) = state.pg.as_ref() {
+            let _ = sqlx::query(
+                "UPDATE deployed_markets SET resolved = true, outcome = $1 WHERE slug = $2",
+            )
+            .bind(info.outcome)
+            .bind(slug)
+            .execute(pool)
+            .await;
+        }
+        state.emit_event(
+            events::MARKET_RESOLVED,
+            json!({ "slug": slug, "outcome": info.outcome }),
+        );
+    }
     json_response(
         StatusCode::OK,
         &json!({
             "slug": slug,
-            "contractAddress": ca,
+            "contractAddress": cached.as_ref().and_then(|c| c.get("contract_address").cloned()).unwrap_or(Value::Null),
             "resolved": resolved,
             "outcome": outcome,
             "mode": "direct",
@@ -1564,9 +1583,6 @@ async fn market_resolve(
             &json!({ "error": "userId, slug and outcome required" }),
         );
     };
-    let Some(wid) = circle::get_wallet_id(&state, &user.user_id).await else {
-        return json_response(StatusCode::BAD_REQUEST, &json!({ "error": "No wallet" }));
-    };
     let Some(cached) = state.puls_cache.market_by_slug(&slug) else {
         return json_response(
             StatusCode::BAD_REQUEST,
@@ -1577,17 +1593,64 @@ async fn market_resolve(
         .get("contract_address")
         .and_then(Value::as_str)
         .unwrap_or("");
+    if ca.is_empty() {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            &json!({ "error": "Market contract address missing" }),
+        );
+    }
+    if let Ok(info) = arc::get_market_info_cached(&state, ca).await {
+        if info.resolved {
+            if let Some(pool) = state.pg.as_ref() {
+                let _ = sqlx::query(
+                    "UPDATE deployed_markets SET resolved = true, outcome = $1 WHERE slug = $2",
+                )
+                .bind(info.outcome)
+                .bind(&slug)
+                .execute(pool)
+                .await;
+            }
+            state.emit_event(
+                events::MARKET_RESOLVED,
+                json!({ "slug": slug, "outcome": info.outcome }),
+            );
+            state.valkey.del_prefix("v1:markets:").await;
+            return json_response(
+                StatusCode::OK,
+                &json!({ "ok": true, "alreadyResolved": true, "slug": slug, "outcome": info.outcome }),
+            );
+        }
+        let now_sec = (epoch_ms() / 1000).max(0) as u64;
+        if now_sec < info.deadline {
+            return json_response(
+                StatusCode::BAD_REQUEST,
+                &json!({ "error": "Market deadline has not elapsed yet", "deadline": info.deadline, "now": now_sec }),
+            );
+        }
+    }
 
-    match circle::create_contract_execution_tx(
-        &state,
-        &wid,
-        ca,
-        "resolve(bool)",
-        vec![json!(outcome)],
-    )
-    .await
-    {
-        Ok((tx_id, st)) => json_response(StatusCode::OK, &json!({ "txId": tx_id, "state": st })),
+    match arc::resolve_market_onchain(ca, outcome).await {
+        Ok(tx_hash) => {
+            if let Some(pool) = state.pg.as_ref() {
+                let _ = sqlx::query(
+                    "UPDATE deployed_markets SET resolved = true, outcome = $1 WHERE slug = $2",
+                )
+                .bind(outcome)
+                .bind(&slug)
+                .execute(pool)
+                .await;
+            }
+            state.market_info_cache.invalidate(&ca.to_lowercase()).await;
+            state.emit_event(
+                events::MARKET_RESOLVED,
+                json!({ "slug": slug, "outcome": outcome, "txHash": tx_hash }),
+            );
+            state.valkey.del_prefix("v1:markets:").await;
+            json_response(
+                StatusCode::OK,
+                &json!({ "ok": true, "txHash": tx_hash, "state": "COMPLETE", "slug": slug, "outcome": outcome }),
+            )
+        }
         Err(e) => json_response(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": e })),
     }
 }
@@ -3857,9 +3920,7 @@ async fn og_market_svg(
 ) -> Response {
     let mut question = slug.replace('-', " ");
     let mut yes_pct = 50_u64;
-    if let Ok(Value::Array(arr)) = arc::fetch_gamma(&state, &format!("/markets?slug={slug}")).await
-        && let Some(m) = arr.first()
-    {
+    if let Ok(Some(m)) = arc::fetch_gamma_market_by_slug(&state, &slug).await {
         if let Some(q) = m.get("question").and_then(Value::as_str) {
             question = q.to_string();
         }
