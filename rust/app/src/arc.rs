@@ -463,7 +463,7 @@ pub async fn quote_sell_usdc(
     Ok(None)
 }
 
-/// Execute many `eth_call`s concurrently via JSON-RPC batching (chunks of 60).
+/// Execute many `eth_call`s concurrently via JSON-RPC batching (chunks of 25 with 429 retry).
 pub async fn rpc_batch_eth_calls(
     state: &AppState,
     calls: &[(String, Vec<u8>)],
@@ -473,7 +473,8 @@ pub async fn rpc_batch_eth_calls(
     }
     let mut results = vec![None; calls.len()];
     let urls = rpc_urls();
-    let chunk_size = 60usize;
+    let chunk_size = 25usize;
+    let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(2));
     let mut join_set = tokio::task::JoinSet::new();
 
     for (chunk_idx, chunk) in calls.chunks(chunk_size).enumerate() {
@@ -495,32 +496,45 @@ pub async fn rpc_batch_eth_calls(
             .collect();
         let http = state.http.clone();
         let urls_cloned = urls.clone();
+        let sem_c = std::sync::Arc::clone(&sem);
         join_set.spawn(async move {
+            let _permit = sem_c.acquire_owned().await;
             let mut decoded: Vec<(usize, Option<Bytes>)> = Vec::new();
             for url in urls_cloned {
-                let Ok(resp) = http
-                    .post(&url)
-                    .timeout(Duration::from_secs(10))
-                    .json(&payload)
-                    .send()
-                    .await
-                else {
-                    continue;
-                };
-                if !resp.status().is_success() {
-                    continue;
-                }
-                if let Ok(Value::Array(arr)) = resp.json::<Value>().await {
-                    for item in arr {
-                        if let Some(id) = item.get("id").and_then(Value::as_u64)
-                            && item.get("error").is_none()
-                            && let Some(res_hex) = item.get("result").and_then(Value::as_str)
-                            && let Ok(raw) =
-                                hex::decode(res_hex.strip_prefix("0x").unwrap_or(res_hex))
-                        {
-                            decoded.push((id as usize, Some(Bytes::from(raw))));
-                        }
+                let mut ok_done = false;
+                for attempt in 0..3 {
+                    let Ok(resp) = http
+                        .post(&url)
+                        .timeout(Duration::from_secs(10))
+                        .json(&payload)
+                        .send()
+                        .await
+                    else {
+                        break;
+                    };
+                    if resp.status().as_u16() == 429 && attempt < 2 {
+                        tokio::time::sleep(Duration::from_millis(550 * (attempt + 1) as u64)).await;
+                        continue;
                     }
+                    if !resp.status().is_success() {
+                        break;
+                    }
+                    if let Ok(Value::Array(arr)) = resp.json::<Value>().await {
+                        for item in arr {
+                            if let Some(id) = item.get("id").and_then(Value::as_u64)
+                                && item.get("error").is_none()
+                                && let Some(res_hex) = item.get("result").and_then(Value::as_str)
+                                && let Ok(raw) =
+                                    hex::decode(res_hex.strip_prefix("0x").unwrap_or(res_hex))
+                            {
+                                decoded.push((id as usize, Some(Bytes::from(raw))));
+                            }
+                        }
+                        ok_done = true;
+                    }
+                    break;
+                }
+                if ok_done {
                     break;
                 }
             }

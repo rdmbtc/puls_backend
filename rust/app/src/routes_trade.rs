@@ -2923,6 +2923,7 @@ async fn portfolio_get(
                     .and_then(|c| c.get("deadline"))
                     .and_then(|v| {
                         v.as_u64()
+                            .or_else(|| v.as_f64().filter(|f| *f > 0.0).map(|f| f as u64))
                             .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
                     })
             })
