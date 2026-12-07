@@ -905,15 +905,15 @@ async fn gateway_quote(Json(body): Json<QuoteBody>) -> Response {
     )
 }
 
-struct SwarmAgentSpec {
-    key: &'static str,
-    name: &'static str,
-    role: &'static str,
-    persona: &'static str,
-    strategy: &'static str,
+pub(crate) struct SwarmAgentSpec {
+    pub key: &'static str,
+    pub name: &'static str,
+    pub role: &'static str,
+    pub persona: &'static str,
+    pub strategy: &'static str,
 }
 
-const SWARM_ROSTER: &[SwarmAgentSpec] = &[
+pub(crate) const SWARM_ROSTER: &[SwarmAgentSpec] = &[
     SwarmAgentSpec {
         key: "vega",
         name: "Vega ⚡",
@@ -959,6 +959,7 @@ const SWARM_ROSTER: &[SwarmAgentSpec] = &[
 ];
 
 async fn agents_roster(Extension(state): Extension<Arc<AppState>>) -> Response {
+    let all_walrus_proofs = crate::routes_agent::fetch_recent_walrus_proofs_list(&state).await;
     let mut agents = Vec::with_capacity(SWARM_ROSTER.len());
     for cfg in SWARM_ROSTER {
         let user_id = format!("agent_swarm_{}", cfg.key);
@@ -981,9 +982,45 @@ async fn agents_roster(Extension(state): Extension<Arc<AppState>>) -> Response {
         let mut recent_decisions: Vec<Value> = Vec::new();
         let mut latest_signal: Option<Value> = None;
 
+        let agent_walrus_proofs: Vec<Value> = all_walrus_proofs
+            .iter()
+            .filter(|p| {
+                let aid = p
+                    .get("agentId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                let slug = p
+                    .get("slug")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                aid == cfg.key
+                    || aid == user_id
+                    || aid == format!("agent_{}", cfg.key)
+                    || slug.contains(&format!("walrus-buy-{}-", cfg.key))
+                    || slug.contains(&format!("swarm-{}-", cfg.key))
+            })
+            .take(8)
+            .cloned()
+            .collect();
+        let walrus_purchase_count = agent_walrus_proofs
+            .iter()
+            .filter(|p| {
+                p.get("slug")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .contains("walrus-buy")
+                    || p.get("collection")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .contains("alpha")
+            })
+            .count();
+
         if let Some(pool) = state.pg.as_ref() {
             if let Ok(rows) = sqlx::query_as::<_, (String, chrono::DateTime<chrono::Utc>)>(
-                "SELECT COALESCE(body, '{}'), created_at FROM notifications WHERE user_id = $1 AND type = 'agent_decision' ORDER BY created_at DESC LIMIT 6",
+                "SELECT COALESCE(body, '{}'), created_at FROM notifications WHERE user_id = $1 AND type = 'agent_decision' ORDER BY created_at DESC LIMIT 8",
             )
             .bind(&user_id)
             .fetch_all(pool)
@@ -997,6 +1034,16 @@ async fn agents_roster(Extension(state): Extension<Arc<AppState>>) -> Response {
                             obj.insert("brain".to_string(), Value::String("AI".to_string()));
                         }
                         obj.insert("at".to_string(), Value::String(created_at.to_rfc3339()));
+                        if !obj.contains_key("walrusProof")
+                            && let Some(slug) = obj.get("slug").and_then(Value::as_str)
+                            && let Some(wp) = agent_walrus_proofs.iter().find(|p| {
+                                p.get("slug")
+                                    .and_then(Value::as_str)
+                                    .is_some_and(|ps| ps.contains(slug))
+                            })
+                        {
+                            obj.insert("walrusProof".to_string(), wp.clone());
+                        }
                         recent_decisions.push(parsed);
                     }
                 }
@@ -1032,6 +1079,9 @@ async fn agents_roster(Extension(state): Extension<Arc<AppState>>) -> Response {
             "erc8004Id": null,
             "recentDecisions": recent_decisions,
             "signal": latest_signal,
+            "walrusProofCount": agent_walrus_proofs.len(),
+            "walrusPurchaseCount": walrus_purchase_count,
+            "walrusProofs": agent_walrus_proofs,
         }));
     }
 

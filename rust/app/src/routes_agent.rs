@@ -40,6 +40,8 @@ pub fn router() -> Router<()> {
         .route("/api/proofs/recent", get(get_recent_proofs))
         .route("/api/proofs/{market_id}", get(get_market_proofs))
         .route("/api/demo/run-agent-bet", post(run_demo_agent_bet))
+        .route("/api/agents/{key}/walrus-buy", post(agent_walrus_buy))
+        .route("/api/agents/walrus-purchase", post(agent_walrus_buy_body))
         // Agent Lifecycle, Chat & Copilot (wiring Wave 1 kelly-wasm-rs & agent-chat-helpers-rs)
         .route("/api/agent/start", post(agent_start))
         .route("/api/agent/status", get(agent_status))
@@ -242,26 +244,18 @@ pub(crate) async fn record_recent_proof(
     }
 }
 
-async fn get_recent_proofs(Extension(state): Extension<Arc<AppState>>) -> Response {
-    let demo_market_id = std::env::var("DEMO_MARKET_ID")
-        .ok()
-        .and_then(|s| parse_market_id_u64(&s))
-        .unwrap_or(1);
-
-    let (cached_val, total_res, chain_res) = tokio::join!(
-        state.valkey.get_json(WALRUS_RECENT_CACHE_KEY),
-        arc::get_walrus_registry_total(),
-        arc::get_market_proofs(demo_market_id),
-    );
-
-    let mut proofs: Vec<Value> = cached_val
+pub(crate) async fn fetch_recent_walrus_proofs_list(state: &AppState) -> Vec<Value> {
+    let mut proofs: Vec<Value> = state
+        .valkey
+        .get_json(WALRUS_RECENT_CACHE_KEY)
+        .await
         .and_then(|v| v.as_array().cloned())
         .unwrap_or_default();
 
     if proofs.is_empty()
         && let Some(pool) = state.pg.as_ref()
         && let Ok(rows) = sqlx::query_scalar::<_, String>(
-            "SELECT body FROM notifications WHERE type = 'walrus_proof' AND body IS NOT NULL ORDER BY created_at DESC LIMIT 20",
+            "SELECT body FROM notifications WHERE type = 'walrus_proof' AND body IS NOT NULL ORDER BY created_at DESC LIMIT 40",
         )
         .fetch_all(pool)
         .await
@@ -272,6 +266,20 @@ async fn get_recent_proofs(Extension(state): Extension<Arc<AppState>>) -> Respon
             }
         }
     }
+    proofs
+}
+
+async fn get_recent_proofs(Extension(state): Extension<Arc<AppState>>) -> Response {
+    let demo_market_id = std::env::var("DEMO_MARKET_ID")
+        .ok()
+        .and_then(|s| parse_market_id_u64(&s))
+        .unwrap_or(1);
+
+    let (mut proofs, total_res, chain_res) = tokio::join!(
+        fetch_recent_walrus_proofs_list(&state),
+        arc::get_walrus_registry_total(),
+        arc::get_market_proofs(demo_market_id),
+    );
 
     if let Ok(onchain) = chain_res {
         let mut seen: HashSet<String> = proofs
@@ -522,6 +530,243 @@ async fn run_demo_agent_bet(
                         "suiTx": sui_tx_url,
                         "walrusBlob": proof_result.walrus_view_url,
                     }
+                }),
+            )
+        }
+        Err(e) => json_response(StatusCode::BAD_GATEWAY, &json!({ "error": e })),
+    };
+    attach_route_limiter_headers(&mut resp, &demo_decision);
+    resp
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentWalrusBuyPayload {
+    agent_key: Option<String>,
+    buyer: Option<String>,
+    amount_usdc: Option<String>,
+    market_address: Option<String>,
+    question: Option<String>,
+    side: Option<String>,
+}
+
+async fn agent_walrus_buy(
+    Extension(state): Extension<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(agent_key): Path<String>,
+    payload: Option<Json<AgentWalrusBuyPayload>>,
+) -> Response {
+    let mut body = payload.map(|p| p.0).unwrap_or_default();
+    body.agent_key = Some(agent_key);
+    execute_agent_walrus_buy(state, headers, body).await
+}
+
+async fn agent_walrus_buy_body(
+    Extension(state): Extension<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<AgentWalrusBuyPayload>,
+) -> Response {
+    execute_agent_walrus_buy(state, headers, body).await
+}
+
+async fn execute_agent_walrus_buy(
+    state: Arc<AppState>,
+    headers: HeaderMap,
+    payload: AgentWalrusBuyPayload,
+) -> Response {
+    let demo_decision = match take_route_limiter(&state.limiters.demo, &headers) {
+        Ok(d) => d,
+        Err(resp) => return resp,
+    };
+
+    let clean_key = payload
+        .agent_key
+        .as_deref()
+        .unwrap_or("vega")
+        .trim()
+        .to_ascii_lowercase();
+    let Some(spec) = crate::routes_core::SWARM_ROSTER
+        .iter()
+        .find(|s| s.key == clean_key)
+    else {
+        let mut resp = json_response(
+            StatusCode::NOT_FOUND,
+            &json!({ "error": format!("Unknown agent key '{clean_key}'") }),
+        );
+        attach_route_limiter_headers(&mut resp, &demo_decision);
+        return resp;
+    };
+
+    let side = match payload.side.as_deref() {
+        Some(s) if s.eq_ignore_ascii_case("NO") => "NO".to_string(),
+        _ => "YES".to_string(),
+    };
+    let amount_usdc = payload
+        .amount_usdc
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("0.05")
+        .to_string();
+    let buyer = payload
+        .buyer
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("puls-colony-reader")
+        .to_string();
+
+    let mut latest_question = payload.question.unwrap_or_default();
+    let mut latest_slug = format!("walrus-buy-{}-{}", spec.key, epoch_ms());
+    let mut latest_thesis = format!(
+        "{} ({}) autonomous alpha research bundle — {}.",
+        spec.name, spec.role, spec.strategy
+    );
+    if let Some(pool) = state.pg.as_ref()
+        && let Ok(Some(body_str)) = sqlx::query_scalar::<_, String>(
+            "SELECT body FROM notifications WHERE user_id = $1 AND type = 'agent_decision' ORDER BY created_at DESC LIMIT 1",
+        )
+        .bind(format!("agent_swarm_{}", spec.key))
+        .fetch_optional(pool)
+        .await
+        && let Ok(parsed) = serde_json::from_str::<Value>(&body_str)
+    {
+        if latest_question.is_empty()
+            && let Some(q) = parsed.get("question").and_then(Value::as_str)
+        {
+            latest_question = q.to_string();
+        }
+        if let Some(r) = parsed.get("reasoning").and_then(Value::as_str)
+            && !r.trim().is_empty()
+        {
+            latest_thesis = r.to_string();
+        }
+    }
+    if latest_question.trim().is_empty() {
+        latest_question = format!("{} live Arc prediction call & signal feed", spec.name);
+    }
+
+    let market_addr = payload
+        .market_address
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            std::env::var("DEMO_MARKET_ADDRESS")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        });
+
+    let mut arc_tx_hash: Option<String> = None;
+    if let Some(ref addr) = market_addr
+        && let Ok(bet) = arc::execute_direct_agent_bet(addr, &side, &amount_usdc).await
+    {
+        arc_tx_hash = Some(bet.bet_tx_hash);
+    }
+
+    let market_id_u64 = std::env::var("DEMO_MARKET_ID")
+        .ok()
+        .and_then(|s| parse_market_id_u64(&s))
+        .unwrap_or(1);
+
+    let receipt_payload = json!({
+        "schema": "puls.agent-walrus-purchase.v1",
+        "kind": "agent_alpha_purchase",
+        "agentKey": spec.key,
+        "agentName": spec.name,
+        "role": spec.role,
+        "buyer": buyer,
+        "priceUsdc": amount_usdc,
+        "side": side,
+        "marketAddress": market_addr,
+        "arcTxHash": arc_tx_hash,
+        "question": latest_question,
+        "thesis": latest_thesis,
+        "strategy": spec.strategy,
+        "chainId": arc::ARC_CHAIN_ID,
+        "timestamp": chrono::Utc::now().to_rfc3339(),
+    });
+
+    let mut resp = match state
+        .morse
+        .record_proof(RecordProofInput {
+            market_id: market_id_u64,
+            slug: latest_slug.clone(),
+            proof_type: PROOF_TYPE_AI_TRADE_RECEIPT,
+            payload: receipt_payload.clone(),
+            anchor_onchain: true,
+        })
+        .await
+    {
+        Ok(proof_result) => {
+            record_recent_proof(
+                &state,
+                &proof_result,
+                Some(spec.key),
+                Some(&side),
+                Some(&amount_usdc),
+                arc_tx_hash.as_deref(),
+                Some(&latest_question),
+            )
+            .await;
+
+            let walrus_proof_json = json!({
+                "marketId": proof_result.market_id,
+                "slug": proof_result.slug,
+                "sha256Hash": proof_result.sha256_hash,
+                "morseEntryId": proof_result.entry_id,
+                "walrusBlobId": proof_result.walrus_blob_id,
+                "walrusViewUrl": proof_result.walrus_view_url,
+                "suiTxDigest": proof_result.sui_tx_digest,
+                "anchorTxHash": proof_result.anchor.as_ref().map(|a| a.tx_hash.as_str()),
+                "betTxHash": arc_tx_hash,
+                "agentId": spec.key,
+                "side": side,
+                "amountUsdc": amount_usdc,
+                "proofType": proof_result.proof_type,
+                "timestamp": epoch_ms() / 1000,
+            });
+
+            if let Some(pool) = state.pg.as_ref() {
+                let amt_f = amount_usdc.parse::<f64>().unwrap_or(0.05);
+                let msg = json!({
+                    "action": "walrus_buy",
+                    "agentName": spec.name,
+                    "role": spec.role,
+                    "brain": "AI",
+                    "question": latest_question,
+                    "side": side,
+                    "amount": amt_f,
+                    "alphaPaid": amt_f,
+                    "alphaTxId": arc_tx_hash,
+                    "alphaMemo": arc_tx_hash.is_some(),
+                    "reasoning": latest_thesis,
+                    "txHash": arc_tx_hash,
+                    "walrusProof": walrus_proof_json,
+                })
+                .to_string();
+                let _ = sqlx::query(
+                    "INSERT INTO notifications (user_id, title, body, type, read) VALUES ($1, $2, $3, 'agent_decision', true)",
+                )
+                .bind(format!("agent_swarm_{}", spec.key))
+                .bind(format!("{} Walrus Alpha Proof", spec.name))
+                .bind(&msg)
+                .execute(pool)
+                .await;
+            }
+
+            latest_slug = proof_result.slug.clone();
+            json_response(
+                StatusCode::OK,
+                &json!({
+                    "ok": true,
+                    "agentKey": spec.key,
+                    "agentName": spec.name,
+                    "slug": latest_slug,
+                    "arcTxHash": arc_tx_hash,
+                    "proof": proof_result,
+                    "walrusProof": walrus_proof_json,
+                    "payload": receipt_payload,
                 }),
             )
         }

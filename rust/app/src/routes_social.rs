@@ -1735,6 +1735,7 @@ async fn agents_feed(
     Query(q): Query<AgentsFeedQuery>,
 ) -> Response {
     let limit = q.limit.unwrap_or(40).clamp(5, 60) as i64;
+    let walrus_proofs = crate::routes_agent::fetch_recent_walrus_proofs_list(&state).await;
     let mut events_out = Vec::new();
     if let Some(pool) = state.pg.as_ref()
         && let Ok(rows) = sqlx::query_as::<_, (String, String, chrono::DateTime<chrono::Utc>)>(
@@ -1746,16 +1747,49 @@ async fn agents_feed(
     {
         for (uid, raw, at) in rows {
             if let Ok(m) = serde_json::from_str::<Value>(&raw) {
+                let agent_key = uid.strip_prefix("agent_swarm_").unwrap_or(&uid);
+                let slug_val = m.get("slug").or_else(|| m.get("marketSlug"));
+                let attached_proof = m.get("walrusProof").cloned().or_else(|| {
+                    walrus_proofs
+                        .iter()
+                        .find(|p| {
+                            let aid = p
+                                .get("agentId")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_ascii_lowercase();
+                            let ps = p.get("slug").and_then(Value::as_str).unwrap_or("");
+                            let q_match = m
+                                .get("question")
+                                .and_then(Value::as_str)
+                                .zip(p.get("question").and_then(Value::as_str))
+                                .is_some_and(|(a, b)| !a.is_empty() && a == b);
+                            let s_match = slug_val
+                                .and_then(Value::as_str)
+                                .is_some_and(|s| !s.is_empty() && ps.contains(s));
+                            aid == agent_key && (s_match || q_match)
+                        })
+                        .cloned()
+                });
                 events_out.push(json!({
-                    "agentKey": uid.strip_prefix("agent_swarm_").unwrap_or(&uid),
+                    "agentKey": agent_key,
                     "agentName": resolve_agent_display_name(&uid),
+                    "role": m.get("role").cloned().unwrap_or(Value::Null),
                     "brain": "AI",
                     "action": m.get("action").cloned().unwrap_or(Value::Null),
                     "question": m.get("question").cloned().unwrap_or(Value::Null),
+                    "slug": slug_val.cloned().unwrap_or(Value::Null),
                     "side": m.get("side").cloned().unwrap_or(Value::Null),
                     "amount": m.get("amount").cloned().unwrap_or(Value::Null),
+                    "confidence": m.get("confidence").cloned().unwrap_or(Value::Null),
                     "reasoning": m.get("reasoning").cloned().unwrap_or(Value::Null),
+                    "signalReview": m.get("signalReview").cloned().unwrap_or(Value::Null),
+                    "alphaPaid": m.get("alphaPaid").cloned().unwrap_or(Value::Null),
+                    "alphaTxId": m.get("alphaTxId").cloned().unwrap_or(Value::Null),
+                    "alphaMemo": m.get("alphaMemo").cloned().unwrap_or(Value::Null),
+                    "sources": m.get("sources").cloned().unwrap_or(Value::Null),
                     "txHash": m.get("txHash").cloned().unwrap_or(Value::Null),
+                    "walrusProof": attached_proof,
                     "at": at.to_rfc3339(),
                 }));
             }

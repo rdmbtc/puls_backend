@@ -71,6 +71,7 @@ pub struct TxStatusQuery {
 pub struct LeaderboardQuery {
     pub sort: Option<String>,
     pub limit: Option<i64>,
+    #[serde(rename = "type", alias = "kind")]
     pub kind: Option<String>,
 }
 
@@ -729,7 +730,7 @@ async fn markets_list(
             "resolved": row.get("resolved").and_then(Value::as_bool).unwrap_or(false),
             "outcome": row.get("outcome").cloned().unwrap_or(Value::Null),
             "totalVolume": total_vol,
-            "image": row.get("image_url").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| format!("https://api.dicebear.com/7.x/identicon/png?size=128&seed={slug}")),
+            "image": row.get("image_url").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).unwrap_or(""),
             "endDateIso": end_iso,
             "endDate": end_iso,
             "outcomePrices": format!("[\"{yes_price}\",\"{no_price}\"]"),
@@ -813,6 +814,48 @@ async fn markets_list(
             }
 
             let accepting = obj.get("acceptingOrders").and_then(Value::as_bool) != Some(false);
+            let mut img_url = obj
+                .get("image")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .or_else(|| {
+                    obj.get("icon")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                })
+                .or_else(|| {
+                    obj.get("events")
+                        .and_then(|v| v.pointer("/0/image"))
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                })
+                .or_else(|| {
+                    obj.get("events")
+                        .and_then(|v| v.pointer("/0/icon"))
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                })
+                .unwrap_or_default();
+            if img_url.is_empty()
+                && let Some(ref c) = cached
+                && let Some(ci) = c
+                    .get("image_url")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+            {
+                img_url = ci.trim().to_string();
+            }
+            if !img_url.is_empty() {
+                obj.insert("image".to_string(), Value::String(img_url));
+            }
             obj.insert("contractAddress".to_string(), contract_addr);
             obj.insert(
                 "yesPrice".to_string(),
@@ -868,9 +911,188 @@ async fn markets_list(
         })
     });
 
+    // Backfill missing market images with real entity thumbnails (cached in Valkey).
+    let mut gamma_img_map: HashMap<String, String> = HashMap::new();
+    for item in &merged {
+        if let Some(s) = item.get("slug").and_then(Value::as_str)
+            && let Some(im) = item
+                .get("image")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+        {
+            gamma_img_map.insert(s.to_string(), im.to_string());
+        }
+    }
+    let mut lookups_used = 0usize;
+    for item in &mut merged {
+        let Some(obj) = item.as_object_mut() else {
+            continue;
+        };
+        let cur = obj
+            .get("image")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
+        if !cur.is_empty() {
+            continue;
+        }
+        let slug = obj.get("slug").and_then(Value::as_str).unwrap_or("");
+        if let Some(found) = gamma_img_map.get(slug) {
+            obj.insert("image".to_string(), Value::String(found.clone()));
+            continue;
+        }
+        if lookups_used < 10 {
+            lookups_used += 1;
+            let q_txt = obj.get("question").and_then(Value::as_str).unwrap_or("");
+            let cat_txt = obj.get("category").and_then(Value::as_str).unwrap_or("");
+            if let Some(resolved_img) = resolve_topic_thumbnail(&state, q_txt, cat_txt).await {
+                obj.insert("image".to_string(), Value::String(resolved_img));
+            }
+        }
+    }
+
     let out = Value::Array(merged);
     state.valkey.set_json(&ck, &out, 15).await;
     json_response(StatusCode::OK, &out)
+}
+
+fn extract_image_topic(question: &str, category: &str) -> String {
+    if let Some(start) = question.find('(')
+        && let Some(end) = question[start + 1..].find(')')
+    {
+        let inner = question[start + 1..start + 1 + end].trim();
+        if inner.len() >= 3 && inner.len() <= 48 && inner != "SPY" {
+            return inner.to_string();
+        }
+    }
+    let cleaned = question
+        .trim_start_matches("Will ")
+        .trim_start_matches("will ")
+        .trim_start_matches("the ")
+        .trim_start_matches("The ");
+    for sep in [
+        " win ",
+        " finish ",
+        " have ",
+        " close ",
+        " play ",
+        " reach ",
+        " be ",
+        " hit ",
+        " surpass ",
+        " exceed ",
+        " score ",
+        " vs ",
+        " vs. ",
+        " at ",
+        " in ",
+        " on ",
+    ] {
+        if let Some(idx) = cleaned.find(sep) {
+            let candidate = cleaned[..idx].trim().trim_matches(':').trim();
+            if candidate.len() >= 3 && candidate.len() <= 52 {
+                return candidate.to_string();
+            }
+        }
+    }
+    let low = question.to_ascii_lowercase();
+    if low.contains("bitcoin") || low.contains("btc") {
+        return "Bitcoin".to_string();
+    }
+    if low.contains("ethereum") || low.contains("eth") {
+        return "Ethereum".to_string();
+    }
+    if low.contains("solana") || low.contains("sol") {
+        return "Solana".to_string();
+    }
+    if low.contains("fed ") || low.contains("federal reserve") || low.contains("fomc") {
+        return "Federal Reserve".to_string();
+    }
+    if low.contains("s&p 500") || low.contains("spy") {
+        return "S&P 500".to_string();
+    }
+    match category.trim() {
+        "Crypto" => "Bitcoin".to_string(),
+        "Politics" => "United States Capitol".to_string(),
+        "Sports" => "Association football".to_string(),
+        "Macro" | "Finance" => "Wall Street".to_string(),
+        _ => "Prediction market".to_string(),
+    }
+}
+
+async fn resolve_topic_thumbnail(
+    state: &AppState,
+    question: &str,
+    category: &str,
+) -> Option<String> {
+    let topic = extract_image_topic(question, category);
+    if topic.is_empty() {
+        return None;
+    }
+    let cache_key = format!(
+        "v1:img:topic:{}",
+        topic.to_ascii_lowercase().replace(' ', "_")
+    );
+    if let Some(hit) = state.valkey.get_json(&cache_key).await {
+        return hit
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+    }
+
+    let wiki_title = topic.replace(' ', "_");
+    let url = format!(
+        "https://en.wikipedia.org/api/rest_v1/page/summary/{}",
+        url_encode_component(&wiki_title)
+    );
+    let mut found: Option<String> = None;
+    if let Ok(resp) = state
+        .http
+        .get(&url)
+        .header(
+            crate::reqwest::header::USER_AGENT,
+            "PulsMarketImageBot/1.0 (https://pulsmarket.tech)",
+        )
+        .timeout(Duration::from_millis(1800))
+        .send()
+        .await
+        && resp.status().is_success()
+        && let Ok(val) = resp.json::<Value>().await
+    {
+        found = val
+            .pointer("/thumbnail/source")
+            .or_else(|| val.pointer("/originalimage/source"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| s.starts_with("http"))
+            .map(str::to_string);
+    }
+
+    let ttl = if found.is_some() { 604_800 } else { 3600 };
+    state
+        .valkey
+        .set_json(
+            &cache_key,
+            &Value::String(found.clone().unwrap_or_default()),
+            ttl,
+        )
+        .await;
+    found
+}
+
+fn url_encode_component(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for &b in s.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 async fn market_activate(
@@ -2749,58 +2971,166 @@ async fn leaderboard_get(
 ) -> Response {
     let sort = q.sort.unwrap_or_else(|| "volume".to_string());
     let kind = q.kind.unwrap_or_else(|| "all".to_string());
-    let limit = q.limit.unwrap_or(50).clamp(1, 100);
-    let ck = format!("lb:{sort}:{kind}:{limit}");
+    let limit = q.limit.unwrap_or(50).clamp(1, 500) as usize;
+    let ck = format!("lb:v2:{sort}:{kind}:{limit}");
     if let Some(hit) = state.leaderboard_cache.get(&ck).await {
         return json_response(StatusCode::OK, &hit);
     }
 
-    let mut out = Vec::new();
-    if let Some(pool) = state.pg.as_ref()
-        && let Ok(rows) = sqlx::query(
-            "SELECT t.user_id, COUNT(*)::int AS trades_count, SUM(ABS(t.usdc_amount))::float8 AS volume, \
-             p.display_name, p.avatar_url, p.bio \
-             FROM trades t LEFT JOIN profiles p ON p.user_id = t.user_id \
-             WHERE t.state = 'COMPLETE' GROUP BY t.user_id, p.display_name, p.avatar_url, p.bio \
-             ORDER BY volume DESC LIMIT $1",
+    let mut resolved_outcome: HashMap<String, bool> = HashMap::new();
+    for m in state.puls_cache.all_markets() {
+        if m.get("resolved").and_then(Value::as_bool) == Some(true)
+            && let Some(out_bool) = m.get("outcome").and_then(Value::as_bool)
+        {
+            for key_field in [
+                "contract_address",
+                "contractAddress",
+                "slug",
+                "id",
+                "conditionId",
+            ] {
+                if let Some(val) = m.get(key_field).and_then(Value::as_str) {
+                    resolved_outcome.insert(val.to_ascii_lowercase(), out_bool);
+                }
+            }
+        }
+    }
+
+    #[derive(Default)]
+    struct TraderAgg {
+        trades_count: i64,
+        volume: f64,
+        resolved_count: i64,
+        wins_count: i64,
+        pnl: f64,
+    }
+
+    type ProfileRow = (Option<String>, Option<String>, Option<String>);
+    let mut agg: HashMap<String, TraderAgg> = HashMap::new();
+    let mut profiles: HashMap<String, ProfileRow> = HashMap::new();
+
+    if let Some(pool) = state.pg.as_ref() {
+        if let Ok(drows) = sqlx::query_as::<_, (String, bool)>(
+            "SELECT LOWER(contract_address), outcome FROM deployed_markets \
+             WHERE resolved = TRUE AND outcome IS NOT NULL",
         )
-        .bind(limit)
         .fetch_all(pool)
         .await
-    {
-        for r in rows {
-            let j = crate::db::pg_row_to_json(&r);
-            let uid = json_str(&j, "user_id").unwrap_or_default();
-            let is_agent = uid == "house_pulse" || uid.starts_with("agent_");
-            if (kind == "humans" && is_agent) || (kind == "agents" && !is_agent) {
-                continue;
+        {
+            for (ca, out_bool) in drows {
+                resolved_outcome.entry(ca).or_insert(out_bool);
             }
-            let display = json_str(&j, "display_name").unwrap_or_else(|| {
-                if is_agent {
-                    resolve_agent_display_name(&uid)
-                } else {
-                    "Puls Trader".to_string()
+        }
+        if let Ok(rows) =
+            sqlx::query_as::<_, (String, Option<String>, Option<String>, i64, f64, f64)>(
+                "SELECT user_id, LOWER(COALESCE(market_id, '')), UPPER(COALESCE(side, '')), \
+             COUNT(*)::bigint, SUM(ABS(COALESCE(usdc_amount, 0)))::float8, \
+             SUM(COALESCE(usdc_amount, 0))::float8 \
+             FROM trades WHERE state = 'COMPLETE' \
+             GROUP BY user_id, LOWER(COALESCE(market_id, '')), UPPER(COALESCE(side, ''))",
+            )
+            .fetch_all(pool)
+            .await
+        {
+            for (uid, market_key, side, cnt, abs_vol, signed_vol) in rows {
+                let is_agent = uid == "house_pulse" || uid.starts_with("agent_");
+                if (kind == "humans" && is_agent) || (kind == "agents" && !is_agent) {
+                    continue;
                 }
-            });
-            let avatar = json_str(&j, "avatar_url").unwrap_or_else(|| {
-                format!("https://api.dicebear.com/7.x/bottts/png?size=128&seed={uid}")
-            });
-            out.push(json!({
+                let entry = agg.entry(uid).or_default();
+                entry.trades_count += cnt;
+                entry.volume += abs_vol;
+
+                let market_id_opt = market_key.as_deref().unwrap_or("");
+                let side_str = side.as_deref().unwrap_or("");
+                if side_str == "CLAIM" || signed_vol < 0.0 {
+                    entry.pnl += abs_vol;
+                } else if signed_vol > 0.0
+                    && (side_str == "YES" || side_str == "NO")
+                    && let Some(&outcome_yes) = resolved_outcome.get(market_id_opt)
+                {
+                    entry.resolved_count += cnt;
+                    let won =
+                        (outcome_yes && side_str == "YES") || (!outcome_yes && side_str == "NO");
+                    if won {
+                        entry.wins_count += cnt;
+                        entry.pnl += abs_vol * 0.45;
+                    } else {
+                        entry.pnl -= abs_vol;
+                    }
+                }
+            }
+        }
+
+        if let Ok(prows) = sqlx::query_as::<
+            _,
+            (String, Option<String>, Option<String>, Option<String>),
+        >("SELECT user_id, display_name, avatar_url, bio FROM profiles")
+        .fetch_all(pool)
+        .await
+        {
+            for (uid, dn, av, bio) in prows {
+                profiles.insert(uid, (dn, av, bio));
+            }
+        }
+    }
+
+    let mut out: Vec<Value> = agg
+        .into_iter()
+        .map(|(uid, st)| {
+            let is_agent = uid == "house_pulse" || uid.starts_with("agent_");
+            let prof = profiles.get(&uid);
+            let display = prof
+                .and_then(|p| p.0.clone())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| {
+                    if is_agent {
+                        resolve_agent_display_name(&uid)
+                    } else {
+                        "Puls Trader".to_string()
+                    }
+                });
+            let avatar = prof
+                .and_then(|p| p.1.clone())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| {
+                    format!("https://api.dicebear.com/7.x/bottts/png?size=128&seed={uid}")
+                });
+            let bio = prof.and_then(|p| p.2.clone()).unwrap_or_default();
+            let win_rate = if st.resolved_count > 0 {
+                ((st.wins_count as f64 / st.resolved_count as f64) * 1000.0).round() / 10.0
+            } else {
+                0.0
+            };
+            json!({
                 "userId": uid,
                 "isAgent": is_agent,
                 "erc8004Id": null,
-                "volume": (j.get("volume").and_then(Value::as_f64).unwrap_or(0.0) * 100.0).round() / 100.0,
-                "pnl": 0,
-                "tradesCount": j.get("trades_count").and_then(Value::as_i64).unwrap_or(0),
-                "winRate": 0,
-                "resolvedCount": 0,
-                "winsCount": 0,
+                "volume": (st.volume * 100.0).round() / 100.0,
+                "pnl": (st.pnl * 100.0).round() / 100.0,
+                "tradesCount": st.trades_count,
+                "winRate": win_rate,
+                "resolvedCount": st.resolved_count,
+                "winsCount": st.wins_count,
                 "displayName": display,
                 "avatarUrl": avatar,
-                "bio": json_str(&j, "bio").unwrap_or_default(),
-            }));
+                "bio": bio,
+            })
+        })
+        .collect();
+
+    out.sort_by(|a, b| {
+        if sort == "pnl" {
+            let pa = a.get("pnl").and_then(Value::as_f64).unwrap_or(0.0);
+            let pb = b.get("pnl").and_then(Value::as_f64).unwrap_or(0.0);
+            pb.total_cmp(&pa)
+        } else {
+            let va = a.get("volume").and_then(Value::as_f64).unwrap_or(0.0);
+            let vb = b.get("volume").and_then(Value::as_f64).unwrap_or(0.0);
+            vb.total_cmp(&va)
         }
-    }
+    });
+    out.truncate(limit);
 
     let arr = Value::Array(out);
     state.leaderboard_cache.set(ck, arr.clone()).await;
@@ -3040,12 +3370,44 @@ async fn image_proxy(
     Extension(state): Extension<Arc<AppState>>,
     Query(q): Query<ImageProxyQuery>,
 ) -> Response {
-    let Some(url) = q.url.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+    let Some(mut url) = q
+        .url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+    else {
         return json_response(StatusCode::BAD_REQUEST, &json!({ "error": "URL required" }));
     };
+    // Unwrap accidental double-proxy URLs (e.g. weserv.nl wrapping /api/image-proxy?url=...)
+    if url.contains("images.weserv.nl")
+        && let Some((_, inner)) = url.split_once("url=")
+    {
+        let raw_inner = inner.split('&').next().unwrap_or("");
+        if let Ok(decoded) = url_decode_lossy(raw_inner)
+            && decoded.starts_with("http")
+        {
+            url = decoded;
+        }
+    }
+    if url.contains("/api/image-proxy?url=")
+        && let Some((_, inner)) = url.split_once("url=")
+    {
+        let raw_inner = inner.split('&').next().unwrap_or("");
+        if let Ok(decoded) = url_decode_lossy(raw_inner)
+            && decoded.starts_with("http")
+        {
+            url = decoded;
+        }
+    }
+
     let Ok(resp) = state
         .http
-        .get(url)
+        .get(&url)
+        .header(
+            crate::reqwest::header::USER_AGENT,
+            "PulsMarketImageProxy/1.0 (https://pulsmarket.tech)",
+        )
         .timeout(Duration::from_secs(10))
         .send()
         .await
@@ -3079,6 +3441,25 @@ async fn image_proxy(
         HeaderValue::from_static("public, max-age=31536000"),
     );
     out
+}
+
+fn url_decode_lossy(s: &str) -> Result<String, ()> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(val) = u8::from_str_radix(&String::from_utf8_lossy(&bytes[i + 1..i + 3]), 16)
+        {
+            out.push(val);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    Ok(String::from_utf8_lossy(&out).to_string())
 }
 
 async fn og_market_svg(

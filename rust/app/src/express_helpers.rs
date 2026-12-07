@@ -211,6 +211,11 @@ pub async fn express_global_middleware(
         .get(header::ORIGIN)
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
+    let req_allow_headers = req
+        .headers()
+        .get(header::ACCESS_CONTROL_REQUEST_HEADERS)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
 
     if let Some(ref orig) = origin
         && !is_allowed_origin(orig)
@@ -225,7 +230,13 @@ pub async fn express_global_middleware(
     if method == Method::OPTIONS {
         let mut resp = Response::new(Body::empty());
         *resp.status_mut() = StatusCode::NO_CONTENT;
-        apply_cors_headers(resp.headers_mut(), origin.as_deref(), &path);
+        apply_cors_headers(
+            resp.headers_mut(),
+            origin.as_deref(),
+            &path,
+            req_allow_headers.as_deref(),
+            true,
+        );
         return resp;
     }
 
@@ -309,7 +320,13 @@ pub async fn express_global_middleware(
     };
 
     let h = resp.headers_mut();
-    apply_cors_headers(h, origin.as_deref(), &path);
+    apply_cors_headers(
+        h,
+        origin.as_deref(),
+        &path,
+        req_allow_headers.as_deref(),
+        false,
+    );
 
     if method == Method::GET && !h.contains_key(header::CACHE_CONTROL) {
         let cc = default_get_cache_control(&path);
@@ -348,7 +365,13 @@ pub fn apply_rate_limit_headers(headers: &mut HeaderMap, d: &crate::state::RateL
     }
 }
 
-fn apply_cors_headers(headers: &mut HeaderMap, origin: Option<&str>, path: &str) {
+fn apply_cors_headers(
+    headers: &mut HeaderMap,
+    origin: Option<&str>,
+    path: &str,
+    req_allow_headers: Option<&str>,
+    is_preflight: bool,
+) {
     if let Some(orig) = origin
         && !orig.is_empty()
         && let Ok(hv) = HeaderValue::from_str(orig)
@@ -359,6 +382,26 @@ fn apply_cors_headers(headers: &mut HeaderMap, origin: Option<&str>, path: &str)
         header::ACCESS_CONTROL_ALLOW_CREDENTIALS,
         HeaderValue::from_static("true"),
     );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static("GET, POST, PUT, PATCH, DELETE, OPTIONS"),
+    );
+    let allow_headers_val = req_allow_headers
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.is_ascii())
+        .and_then(|s| HeaderValue::from_str(s).ok())
+        .unwrap_or_else(|| {
+            HeaderValue::from_static(
+                "Content-Type, Authorization, X-Requested-With, payment-signature, PAYMENT-SIGNATURE, x-api-key, x-qn-secret, Accept, Origin",
+            )
+        });
+    headers.insert(header::ACCESS_CONTROL_ALLOW_HEADERS, allow_headers_val);
+    if is_preflight {
+        headers.insert(
+            header::ACCESS_CONTROL_MAX_AGE,
+            HeaderValue::from_static("86400"),
+        );
+    }
     headers.insert(
         header::ACCESS_CONTROL_EXPOSE_HEADERS,
         HeaderValue::from_static("PAYMENT-REQUIRED"),
