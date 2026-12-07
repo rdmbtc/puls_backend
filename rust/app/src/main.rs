@@ -12,6 +12,7 @@ mod routes_agent;
 mod routes_core;
 mod routes_social;
 mod routes_trade;
+mod signal_vault;
 mod state;
 mod units;
 mod workers;

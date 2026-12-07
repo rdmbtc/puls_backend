@@ -532,6 +532,9 @@ pub fn spawn_background_workers(state: Arc<AppState>) {
         }
     });
 
+    // 1b) Background Walrus signal vault sealer (commits published signals onto Walrus + Arc)
+    crate::signal_vault::spawn_background_signal_sealer(Arc::clone(&state));
+
     // 2) Autonomous upgraded AI Swarm loop (off unless AGENT_SWARM=true & Circle credentials set)
     let swarm_on = std::env::var("AGENT_SWARM")
         .unwrap_or_default()

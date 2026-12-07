@@ -1018,64 +1018,68 @@ async fn x402_payments(
 }
 
 async fn x402_signals_list(Extension(state): Extension<Arc<AppState>>) -> Response {
-    let mut signals: Vec<Value> = state
-        .puls_cache
-        .published_signals()
-        .into_iter()
-        .map(|s| {
-            let uid = s
-                .get("creator_user_id")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let pay_to = state
-                .puls_cache
-                .wallet_by_user(uid)
-                .or_else(|| state.puls_cache.wallet_by_user(&format!("agent_{uid}")))
-                .and_then(|w| w.get("address").and_then(Value::as_str).map(str::to_string));
-            json!({
-                "id": s.get("id").cloned().unwrap_or(Value::Null),
-                "title": s.get("title").cloned().unwrap_or(Value::Null),
-                "marketSlug": s.get("market_slug").cloned().unwrap_or(Value::Null),
-                "marketQuestion": s.get("market_question").cloned().unwrap_or(Value::Null),
-                "stance": s.get("stance").cloned().unwrap_or(Value::Null),
-                "confidence": s.get("confidence").cloned().unwrap_or(Value::Null),
-                "edgeBps": s.get("edge_bps").cloned().unwrap_or(Value::Null),
-                "horizon": s.get("horizon").cloned().unwrap_or(Value::Null),
-                "teaser": s.get("teaser").cloned().unwrap_or(Value::Null),
-                "priceUsdc": s.get("price_usdc").cloned().unwrap_or(json!(0.001)),
-                "creatorUserId": uid,
-                "creatorName": resolve_agent_display_name(uid),
-                "payTo": pay_to,
-                "network": ARC_NETWORK,
-                "asset": ARC_USDC,
-                "onchainTx": s.get("onchain_tx").cloned().unwrap_or(Value::Null),
-            })
-        })
-        .collect();
-    signals.truncate(50);
+    let raw = state.puls_cache.published_signals();
+    let mut signals = Vec::new();
+    for s in raw.into_iter().take(50) {
+        let id = crate::signal_vault::jstr(&s, "id").unwrap_or_default();
+        let uid = crate::signal_vault::jstr(&s, "creator_user_id").unwrap_or_default();
+        let pay_to = state
+            .puls_cache
+            .wallet_by_user(&uid)
+            .or_else(|| state.puls_cache.wallet_by_user(&format!("agent_{uid}")))
+            .and_then(|w| w.get("address").and_then(Value::as_str).map(str::to_string));
+        let (artifact, seal_meta) =
+            crate::signal_vault::ensure_signal_sealed(&state, &s, false).await;
+        let price_usdc = crate::signal_vault::effective_price_usdc(&s);
+        let parsed_sources = crate::signal_vault::parse_sources(&s);
+        signals.push(json!({
+            "id": id,
+            "title": s.get("title").cloned().unwrap_or(Value::Null),
+            "marketSlug": s.get("market_slug").cloned().unwrap_or(Value::Null),
+            "marketQuestion": s.get("market_question").cloned().unwrap_or(Value::Null),
+            "stance": Value::Null,
+            "thesis": Value::Null,
+            "vaultLocked": true,
+            "sourcesCount": parsed_sources.len(),
+            "confidence": crate::signal_vault::jnum_f64(&s, "confidence"),
+            "edgeBps": crate::signal_vault::jnum_i64(&s, "edge_bps"),
+            "horizon": s.get("horizon").cloned().unwrap_or(Value::Null),
+            "teaser": s.get("teaser").cloned().unwrap_or(Value::Null),
+            "priceUsdc": v8_num(price_usdc),
+            "creatorUserId": uid,
+            "creatorName": resolve_agent_display_name(&uid),
+            "payTo": pay_to,
+            "network": ARC_NETWORK,
+            "asset": ARC_USDC,
+            "onchainTx": s.get("onchain_tx").cloned().unwrap_or(Value::Null),
+            "plaintextSha256": artifact.plaintext_sha256,
+            "walrusSeal": seal_meta.unwrap_or_else(|| json!({
+                "sealed": true,
+                "alg": "AES-256-GCM",
+                "plaintextSha256": artifact.plaintext_sha256,
+            })),
+        }));
+    }
     let count = signals.len();
     json_response(
         StatusCode::OK,
-        &json!({ "ok": true, "count": count, "network": ARC_NETWORK, "asset": ARC_USDC, "signals": signals }),
+        &json!({
+            "ok": true,
+            "walrusSealed": true,
+            "count": count,
+            "network": ARC_NETWORK,
+            "asset": ARC_USDC,
+            "signals": signals,
+        }),
     )
 }
 
 async fn x402_signal_detail(
     Extension(state): Extension<Arc<AppState>>,
+    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    let found = state
-        .puls_cache
-        .published_signals()
-        .into_iter()
-        .find(|s| s.get("id").and_then(Value::as_str) == Some(id.as_str()));
-    let Some(s) = found else {
-        return json_response(
-            StatusCode::NOT_FOUND,
-            &json!({ "error": "Signal not found" }),
-        );
-    };
-    json_response(StatusCode::OK, &json!({ "ok": true, "signal": s }))
+    crate::signal_vault::get_signal_handler(state, headers, id, None, None).await
 }
 
 async fn x402_signal_claim_init(

@@ -45,6 +45,10 @@ pub struct UserIdQuery {
 pub struct CreatorQuery {
     #[serde(rename = "creatorUserId")]
     pub creator_user_id: Option<String>,
+    #[serde(rename = "userId")]
+    pub user_id: Option<String>,
+    #[serde(rename = "guestViewerId", alias = "viewerId")]
+    pub guest_viewer_id: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -925,17 +929,17 @@ async fn referrals_leaderboard(Extension(state): Extension<Arc<AppState>>) -> Re
 
 async fn signals_list(
     Extension(state): Extension<Arc<AppState>>,
+    headers: HeaderMap,
     Query(q): Query<CreatorQuery>,
 ) -> Response {
-    let all = state.puls_cache.published_signals();
-    let filtered: Vec<Value> = match q.creator_user_id.as_deref() {
-        Some(c) if !c.is_empty() => all
-            .into_iter()
-            .filter(|s| jstr(s, "creator_user_id").as_deref() == Some(c))
-            .collect(),
-        _ => all,
-    };
-    json_response(StatusCode::OK, &json!({ "signals": filtered }))
+    crate::signal_vault::list_signals_handler(
+        state,
+        headers,
+        q.creator_user_id.as_deref(),
+        q.user_id.as_deref(),
+        q.guest_viewer_id.as_deref(),
+    )
+    .await
 }
 
 async fn signals_create(
@@ -990,28 +994,18 @@ async fn signals_create(
 
 async fn signals_get_one(
     Extension(state): Extension<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(q): Query<CreatorQuery>,
     Path(id): Path<String>,
 ) -> Response {
-    let Some(pool) = state.pg.as_ref() else {
-        return json_response(
-            StatusCode::NOT_FOUND,
-            &json!({ "error": "Signal not found" }),
-        );
-    };
-    match sqlx::query("SELECT * FROM creator_signals WHERE id::text = $1 LIMIT 1")
-        .bind(&id)
-        .fetch_optional(pool)
-        .await
-    {
-        Ok(Some(row)) => json_response(
-            StatusCode::OK,
-            &json!({ "signal": crate::db::pg_row_to_json(&row) }),
-        ),
-        _ => json_response(
-            StatusCode::NOT_FOUND,
-            &json!({ "error": "Signal not found" }),
-        ),
-    }
+    crate::signal_vault::get_signal_handler(
+        state,
+        headers,
+        id,
+        q.user_id.as_deref(),
+        q.guest_viewer_id.as_deref(),
+    )
+    .await
 }
 
 async fn signals_patch(
@@ -1059,8 +1053,12 @@ async fn signals_publish(
     {
         Ok(Some(row)) => {
             let s = crate::db::pg_row_to_json(&row);
+            let (_, seal_meta) = crate::signal_vault::ensure_signal_sealed(&state, &s, true).await;
             state.emit_event(events::SIGNAL_PUBLISHED, s.clone());
-            json_response(StatusCode::OK, &json!({ "ok": true, "signal": s }))
+            json_response(
+                StatusCode::OK,
+                &json!({ "ok": true, "attested": seal_meta.is_some(), "walrusSeal": seal_meta, "signal": s }),
+            )
         }
         _ => json_response(StatusCode::NOT_FOUND, &json!({ "error": "Signal not found" })),
     }
@@ -1090,24 +1088,10 @@ async fn signals_unlock(
     Extension(state): Extension<Arc<AppState>>,
     headers: HeaderMap,
     Path(id): Path<String>,
+    payload: Option<Json<Value>>,
 ) -> Response {
-    let user = match auth::api_key_or_auth(&state, &headers, None, None).await {
-        Ok(u) => u,
-        Err((st, err)) => return json_response(st, &err),
-    };
-    if let Some(pool) = state.pg.as_ref() {
-        let _ = sqlx::query(
-            "INSERT INTO signal_unlocks (user_id, signal_id, amount_usdc) VALUES ($1, $2::uuid, 0.001) ON CONFLICT DO NOTHING",
-        )
-        .bind(&user.user_id)
-        .bind(&id)
-        .execute(pool)
-        .await;
-    }
-    json_response(
-        StatusCode::OK,
-        &json!({ "ok": true, "unlocked": true, "signalId": id }),
-    )
+    let body = payload.map(|p| p.0).unwrap_or_else(|| json!({}));
+    crate::signal_vault::unlock_signal_handler(state, headers, id, body).await
 }
 
 async fn signals_analytics(

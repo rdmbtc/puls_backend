@@ -653,7 +653,7 @@ fn public_signal_json(spec: &AlphaMeta, unlocked: bool) -> Value {
         "id": spec.id,
         "title": spec.title,
         "market": spec.title,
-        "stance": spec.stance,
+        "stance": if unlocked { Value::String(spec.stance.to_string()) } else { Value::Null },
         "confidence": spec.confidence,
         "edgeBps": spec.edge_bps,
         "horizon": spec.horizon,
@@ -661,6 +661,7 @@ fn public_signal_json(spec: &AlphaMeta, unlocked: bool) -> Value {
         "creatorHandle": "puls-house",
         "teaser": spec.teaser,
         "unlocked": unlocked,
+        "walrusSealed": true,
     });
     if unlocked
         && let Some(md) = alpha_markdown(spec.file)

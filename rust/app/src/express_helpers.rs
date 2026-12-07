@@ -299,6 +299,8 @@ pub async fn express_global_middleware(
             || path.starts_with("/api/agents/walrus-purchase")
             || path.ends_with("/walrus-buy")
             || path.starts_with("/api/auth/google/exchange")
+            || (path.starts_with("/api/signals/") && path.ends_with("/unlock"))
+            || path.starts_with("/api/x402/signals/")
         {
             95_000
         } else if path.starts_with("/api/trade")

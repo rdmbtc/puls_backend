@@ -29,6 +29,7 @@ pub mod events {
     pub const WALLET_BALANCE_CHANGED: &str = "wallet:balance_changed";
 
     pub const SIGNAL_PUBLISHED: &str = "signal:published";
+    pub const SIGNAL_UNLOCKED: &str = "signal:unlocked";
     pub const SIGNAL_ARCHIVED: &str = "signal:archived";
 
     pub const ORDER_LIMIT_PLACED: &str = "order:limit_placed";
