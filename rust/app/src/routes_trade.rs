@@ -582,7 +582,7 @@ async fn wallet_export(
     )
 }
 
-async fn get_market_activity_agg(
+pub(crate) async fn get_market_activity_agg(
     state: &AppState,
 ) -> (HashMap<String, (usize, usize, f64)>, HashMap<String, usize>) {
     if let Some(hit) = state.activity_agg_cache.get("agg").await {
@@ -681,7 +681,13 @@ async fn markets_list(
         return json_response(StatusCode::OK, &cached);
     }
 
-    let (trade_agg, comment_agg) = get_market_activity_agg(&state).await;
+    let out = compute_markets_list(&state, limit, offset).await;
+    state.valkey.set_json(&ck, &out, 30).await;
+    json_response(StatusCode::OK, &out)
+}
+
+pub(crate) async fn compute_markets_list(state: &AppState, limit: usize, offset: usize) -> Value {
+    let (trade_agg, comment_agg) = get_market_activity_agg(state).await;
     let now_ms = epoch_ms();
     let now_sec = (now_ms / 1000).max(0);
     let mut merged: Vec<Value> = Vec::new();
@@ -716,7 +722,7 @@ async fn markets_list(
         let mut resolved_on_chain = false;
 
         if !ca.is_empty()
-            && let Ok(info) = arc::get_market_info_cached(&state, ca).await
+            && let Ok(info) = arc::get_market_info_cached(state, ca).await
         {
             resolved_on_chain = info.resolved;
             pool_yes = (info.yes_outstanding as f64) / 1_000_000.0;
@@ -765,7 +771,7 @@ async fn markets_list(
     let gamma_path = format!(
         "/markets?limit={limit}&active=true&closed=false&order=volume&ascending=false&offset={offset}"
     );
-    if let Ok(Value::Array(pm_list)) = arc::fetch_gamma(&state, &gamma_path).await {
+    if let Ok(Value::Array(pm_list)) = arc::fetch_gamma(state, &gamma_path).await {
         for mut j in pm_list {
             let slug = j
                 .get("slug")
@@ -796,7 +802,7 @@ async fn markets_list(
                 resolved = c.get("resolved").and_then(Value::as_bool).unwrap_or(false);
                 outcome = c.get("outcome").cloned().unwrap_or(Value::Null);
                 if let Some(ca) = contract_addr.as_str()
-                    && let Ok(info) = arc::get_market_info_cached(&state, ca).await
+                    && let Ok(info) = arc::get_market_info_cached(state, ca).await
                 {
                     let py = (info.yes_outstanding as f64) / 1_000_000.0;
                     let pn = (info.no_outstanding as f64) / 1_000_000.0;
@@ -962,15 +968,13 @@ async fn markets_list(
             lookups_used += 1;
             let q_txt = obj.get("question").and_then(Value::as_str).unwrap_or("");
             let cat_txt = obj.get("category").and_then(Value::as_str).unwrap_or("");
-            if let Some(resolved_img) = resolve_topic_thumbnail(&state, q_txt, cat_txt).await {
+            if let Some(resolved_img) = resolve_topic_thumbnail(state, q_txt, cat_txt).await {
                 obj.insert("image".to_string(), Value::String(resolved_img));
             }
         }
     }
 
-    let out = Value::Array(merged);
-    state.valkey.set_json(&ck, &out, 15).await;
-    json_response(StatusCode::OK, &out)
+    Value::Array(merged)
 }
 
 fn extract_image_topic(question: &str, category: &str) -> String {
@@ -3201,6 +3205,13 @@ async fn stats_get(Extension(state): Extension<Arc<AppState>>) -> Response {
         return json_response(StatusCode::OK, &hit);
     }
 
+    let data = compute_stats(&state).await;
+    state.valkey.set_json("v1:/api/stats", &data, 30).await;
+    json_response(StatusCode::OK, &data)
+}
+
+pub(crate) async fn compute_stats(state: &AppState) -> Value {
+
     let take_bps: i64 = std::env::var("PLATFORM_TAKE_RATE_BPS")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -3296,7 +3307,7 @@ async fn stats_get(Extension(state): Extension<Arc<AppState>>) -> Response {
     }
 
     let r2 = |v: f64| (v * 100.0).round() / 100.0;
-    let data = json!({
+    json!({
         "trades": (trade_count - seed_trades).max(0),
         "volumeUsdc": v8_num(r2(volume_usdc - seed_volume)),
         "totalTradesOnChain": trade_count,
@@ -3313,9 +3324,7 @@ async fn stats_get(Extension(state): Extension<Arc<AppState>>) -> Response {
         "protocolRevenueUsdc": 0,
         "takeRateBps": take_bps,
         "updatedAt": chrono::Utc::now().to_rfc3339(),
-    });
-    state.valkey.set_json("v1:/api/stats", &data, 5).await;
-    json_response(StatusCode::OK, &data)
+    })
 }
 
 async fn live_get(Extension(state): Extension<Arc<AppState>>) -> Response {

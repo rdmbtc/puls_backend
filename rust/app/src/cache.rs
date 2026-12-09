@@ -628,6 +628,21 @@ impl ValkeyCache {
         g.insert(key.to_string(), (Instant::now(), val));
     }
 
+    pub async fn del(&self, key: &str) {
+        {
+            let mut g = self.l1.lock().expect("l1 mutex poisoned");
+            g.remove(key);
+        }
+        let Some(mgr) = self.conn.clone() else {
+            return;
+        };
+        let mut del_cmd = redis::cmd("DEL");
+        del_cmd.arg(key);
+        if let Err(e) = Self::query_with_retry::<()>(mgr, &del_cmd).await {
+            warn!("[valkey] del error for {key}: {e}");
+        }
+    }
+
     pub async fn del_prefix(&self, prefix: &str) {
         {
             let mut g = self.l1.lock().expect("l1 mutex poisoned");

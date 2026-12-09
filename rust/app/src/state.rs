@@ -364,7 +364,7 @@ impl AppState {
             balance_cache: TtlCache::new(Duration::from_secs(10), 500),
             rpc_cache: TtlCache::new(Duration::from_secs(15), 500),
             portfolio_cache: TtlCache::new(Duration::from_secs(12), 500),
-            market_comments_cache: TtlCache::new(Duration::from_secs(90), 20),
+            market_comments_cache: TtlCache::new(Duration::from_secs(300), 20),
             insight_cache: TtlCache::new(Duration::from_secs(30), 100),
             leaderboard_cache: TtlCache::new(Duration::from_secs(30), 50),
             jwks_cache: RwLock::new(None),
@@ -392,7 +392,7 @@ impl AppState {
             wallet_addr_cache: TtlCache::new(Duration::from_secs(300), 1000),
             x402_supported_cache: TtlCache::new(Duration::from_secs(600), 10),
             gamma_cache: RwLock::new(HashMap::new()),
-            activity_agg_cache: TtlCache::new(Duration::from_secs(25), 5),
+            activity_agg_cache: TtlCache::new(Duration::from_secs(120), 5),
             circle_webhook_keys: RwLock::new(HashMap::new()),
             processed_notifications: Mutex::new(VecDeque::new()),
             morse: crate::morse::MorseProofService::from_env(),
@@ -411,6 +411,17 @@ impl AppState {
     pub fn emit_event(&self, event: &'static str, payload: Value) {
         self.puls_cache.apply_event(event, &payload);
         let _ = self.event_tx.send(BusEvent { event, payload });
+    }
+
+    pub fn record_agent_action(&self, trades: u64, x402: u64, comments: u64, signals: u64) {
+        let ts = chrono::Utc::now().to_rfc3339();
+        let mut g = self.metrics.write().expect("metrics rwlock poisoned");
+        g.trades = g.trades.saturating_add(trades);
+        g.x402 = g.x402.saturating_add(x402);
+        g.comments = g.comments.saturating_add(comments);
+        g.signals = g.signals.saturating_add(signals);
+        g.last_action_at = Some(ts);
+        g.has_recorded_activity = true;
     }
 
     pub fn record_brier_sample(&self, agent_key: &str, pred_prob: f64, outcome_yes: bool) {
@@ -909,5 +920,18 @@ mod tests {
     fn otari_key_list_splits_dedupes_and_trims() {
         let parsed = parse_otari_key_list(" k1, k2 ; k1 \n k3 ");
         assert_eq!(parsed, vec!["k1", "k2", "k3"]);
+    }
+
+    #[tokio::test]
+    async fn record_agent_action_updates_metrics_and_timestamp() {
+        let st = AppState::from_env().await;
+        st.record_agent_action(2, 1, 3, 1);
+        let g = st.metrics.read().unwrap();
+        assert!(g.has_recorded_activity);
+        assert!(g.last_action_at.is_some());
+        assert_eq!(g.trades, 2);
+        assert_eq!(g.x402, 1);
+        assert_eq!(g.comments, 3);
+        assert_eq!(g.signals, 1);
     }
 }

@@ -960,17 +960,22 @@ pub(crate) const SWARM_ROSTER: &[SwarmAgentSpec] = &[
 ];
 
 async fn agents_roster(Extension(state): Extension<Arc<AppState>>) -> Response {
-    let all_walrus_proofs = crate::routes_agent::fetch_recent_walrus_proofs_list(&state).await;
+    const ROSTER_CACHE_KEY: &str = "v1:agents:roster";
+    if let Some(cached) = state.valkey.get_json(ROSTER_CACHE_KEY).await {
+        return json_response(StatusCode::OK, &cached);
+    }
 
-    // Resolve all swarm agent addresses and live Arc USDC balances concurrently
-    let mut wallet_set = tokio::task::JoinSet::new();
-    for cfg in SWARM_ROSTER {
+    let all_walrus_proofs = Arc::new(crate::routes_agent::fetch_recent_walrus_proofs_list(&state).await);
+
+    let mut agent_set = tokio::task::JoinSet::new();
+    for (idx, cfg) in SWARM_ROSTER.iter().enumerate() {
         let st = Arc::clone(&state);
-        let key = cfg.key;
-        wallet_set.spawn(async move {
+        let proofs_ref = Arc::clone(&all_walrus_proofs);
+        agent_set.spawn(async move {
+            let user_id = format!("agent_swarm_{}", cfg.key);
             let mut address: Option<String> = None;
             let mut balance: f64 = 0.0;
-            if let Some((_, _wid, addr)) = crate::workers::resolve_swarm_wallet(&st, key).await
+            if let Some((_, _wid, addr)) = crate::workers::resolve_swarm_wallet(&st, cfg.key).await
                 && !addr.is_empty()
             {
                 balance = (crate::arc::get_usdc_balance_micro(&st, &addr).await.unwrap_or(0)
@@ -978,144 +983,162 @@ async fn agents_roster(Extension(state): Extension<Arc<AppState>>) -> Response {
                     / 1_000_000.0;
                 address = Some(addr);
             }
-            (key, address, balance)
-        });
-    }
-    let mut wallet_map: std::collections::HashMap<&'static str, (Option<String>, f64)> =
-        std::collections::HashMap::new();
-    while let Some(Ok((k, addr, bal))) = wallet_set.join_next().await {
-        wallet_map.insert(k, (addr, bal));
-    }
 
-    let mut agents = Vec::with_capacity(SWARM_ROSTER.len());
-    for cfg in SWARM_ROSTER {
-        let user_id = format!("agent_swarm_{}", cfg.key);
-        let (address, balance) = wallet_map
-            .get(cfg.key)
-            .cloned()
-            .unwrap_or((None, 0.0));
-        let erc8004_id = {
-            let token_ids = state
-                .agent_token_ids
-                .read()
-                .expect("agent_token_ids rwlock poisoned");
-            token_ids
-                .get(&format!("agent_{user_id}"))
-                .or_else(|| token_ids.get(&user_id))
-                .cloned()
-        };
+            let erc8004_id = {
+                let token_ids = st
+                    .agent_token_ids
+                    .read()
+                    .expect("agent_token_ids rwlock poisoned");
+                token_ids
+                    .get(&format!("agent_{user_id}"))
+                    .or_else(|| token_ids.get(&user_id))
+                    .cloned()
+            };
 
-        let mut recent_decisions: Vec<Value> = Vec::new();
-        let mut latest_signal: Option<Value> = None;
-
-        let agent_walrus_proofs: Vec<Value> = all_walrus_proofs
-            .iter()
-            .filter(|p| {
-                let aid = p
-                    .get("agentId")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                let slug = p
-                    .get("slug")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                aid == cfg.key
-                    || aid == user_id
-                    || aid == format!("agent_{}", cfg.key)
-                    || slug.contains(&format!("walrus-buy-{}-", cfg.key))
-                    || slug.contains(&format!("swarm-{}-", cfg.key))
-            })
-            .take(8)
-            .cloned()
-            .collect();
-        let walrus_purchase_count = agent_walrus_proofs
-            .iter()
-            .filter(|p| {
-                p.get("slug")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .contains("walrus-buy")
-                    || p.get("collection")
+            let agent_walrus_proofs: Vec<Value> = proofs_ref
+                .iter()
+                .filter(|p| {
+                    let aid = p
+                        .get("agentId")
                         .and_then(Value::as_str)
                         .unwrap_or("")
-                        .contains("alpha")
-            })
-            .count();
+                        .to_ascii_lowercase();
+                    let slug = p
+                        .get("slug")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_ascii_lowercase();
+                    aid == cfg.key
+                        || aid == user_id
+                        || aid == format!("agent_{}", cfg.key)
+                        || slug.contains(&format!("walrus-buy-{}-", cfg.key))
+                        || slug.contains(&format!("swarm-{}-", cfg.key))
+                })
+                .take(8)
+                .cloned()
+                .collect();
+            let walrus_purchase_count = agent_walrus_proofs
+                .iter()
+                .filter(|p| {
+                    p.get("slug")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .contains("walrus-buy")
+                        || p.get("collection")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .contains("alpha")
+                })
+                .count();
 
-        if let Some(pool) = state.pg.as_ref() {
-            if let Ok(rows) = sqlx::query_as::<_, (String, chrono::DateTime<chrono::Utc>)>(
-                "SELECT COALESCE(body, '{}'), created_at FROM notifications WHERE user_id = $1 AND type = 'agent_decision' ORDER BY created_at DESC LIMIT 8",
-            )
-            .bind(&user_id)
-            .fetch_all(pool)
-            .await
-            {
-                for (msg, created_at) in rows {
-                    if let Ok(mut parsed) = serde_json::from_str::<Value>(&msg)
-                        && let Some(obj) = parsed.as_object_mut()
-                    {
-                        if obj.contains_key("brain") {
-                            obj.insert("brain".to_string(), Value::String("AI".to_string()));
+            let mut recent_decisions: Vec<Value> = Vec::new();
+            let mut latest_signal: Option<Value> = None;
+
+            if let Some(pool) = st.pg.as_ref() {
+                let dec_fut = sqlx::query_as::<_, (String, chrono::DateTime<chrono::Utc>)>(
+                    "SELECT COALESCE(body, '{}'), created_at FROM notifications WHERE user_id = $1 AND type = 'agent_decision' ORDER BY created_at DESC LIMIT 8",
+                )
+                .bind(&user_id)
+                .fetch_all(pool);
+
+                if cfg.role == "creator" {
+                    let sig_fut = sqlx::query_as::<_, (String, String, Option<i64>, Option<f64>, Option<String>)>(
+                        "SELECT id::text, title, COALESCE(unlocks_count, 0)::bigint, revenue_usdc::float8, onchain_tx FROM creator_signals WHERE creator_user_id = $1 AND status = 'published' ORDER BY COALESCE(published_at, created_at) DESC LIMIT 1",
+                    )
+                    .bind(&user_id)
+                    .fetch_optional(pool);
+
+                    let (dec_res, sig_res) = tokio::join!(dec_fut, sig_fut);
+                    if let Ok(rows) = dec_res {
+                        for (msg, created_at) in rows {
+                            if let Ok(mut parsed) = serde_json::from_str::<Value>(&msg)
+                                && let Some(obj) = parsed.as_object_mut()
+                            {
+                                if obj.contains_key("brain") {
+                                    obj.insert("brain".to_string(), Value::String("AI".to_string()));
+                                }
+                                obj.insert("at".to_string(), Value::String(created_at.to_rfc3339()));
+                                if !obj.contains_key("walrusProof")
+                                    && let Some(slug) = obj.get("slug").and_then(Value::as_str)
+                                    && let Some(wp) = agent_walrus_proofs.iter().find(|p| {
+                                        p.get("slug")
+                                            .and_then(Value::as_str)
+                                            .is_some_and(|ps| ps.contains(slug))
+                                    })
+                                {
+                                    obj.insert("walrusProof".to_string(), wp.clone());
+                                }
+                                recent_decisions.push(parsed);
+                            }
                         }
-                        obj.insert("at".to_string(), Value::String(created_at.to_rfc3339()));
-                        if !obj.contains_key("walrusProof")
-                            && let Some(slug) = obj.get("slug").and_then(Value::as_str)
-                            && let Some(wp) = agent_walrus_proofs.iter().find(|p| {
-                                p.get("slug")
-                                    .and_then(Value::as_str)
-                                    .is_some_and(|ps| ps.contains(slug))
-                            })
+                    }
+                    if let Ok(Some((id, title, unlocks, rev, tx))) = sig_res {
+                        latest_signal = Some(json!({
+                            "id": id,
+                            "title": title,
+                            "unlocks": unlocks.unwrap_or(0),
+                            "revenueUsdc": rev.unwrap_or(0.0),
+                            "onchainTx": tx,
+                        }));
+                    }
+                } else if let Ok(rows) = dec_fut.await {
+                    for (msg, created_at) in rows {
+                        if let Ok(mut parsed) = serde_json::from_str::<Value>(&msg)
+                            && let Some(obj) = parsed.as_object_mut()
                         {
-                            obj.insert("walrusProof".to_string(), wp.clone());
+                            if obj.contains_key("brain") {
+                                obj.insert("brain".to_string(), Value::String("AI".to_string()));
+                            }
+                            obj.insert("at".to_string(), Value::String(created_at.to_rfc3339()));
+                            if !obj.contains_key("walrusProof")
+                                && let Some(slug) = obj.get("slug").and_then(Value::as_str)
+                                && let Some(wp) = agent_walrus_proofs.iter().find(|p| {
+                                    p.get("slug")
+                                        .and_then(Value::as_str)
+                                        .is_some_and(|ps| ps.contains(slug))
+                                })
+                            {
+                                obj.insert("walrusProof".to_string(), wp.clone());
+                            }
+                            recent_decisions.push(parsed);
                         }
-                        recent_decisions.push(parsed);
                     }
                 }
             }
 
-            if cfg.role == "creator"
-                && let Ok(Some((id, title, unlocks, rev, tx))) = sqlx::query_as::<_, (String, String, Option<i64>, Option<f64>, Option<String>)>(
-                    "SELECT id::text, title, COALESCE(unlocks_count, 0)::bigint, revenue_usdc::float8, onchain_tx FROM creator_signals WHERE creator_user_id = $1 AND status = 'published' ORDER BY COALESCE(published_at, created_at) DESC LIMIT 1",
-                )
-                .bind(&user_id)
-                .fetch_optional(pool)
-                .await
-            {
-                latest_signal = Some(json!({
-                    "id": id,
-                    "title": title,
-                    "unlocks": unlocks.unwrap_or(0),
-                    "revenueUsdc": rev.unwrap_or(0.0),
-                    "onchainTx": tx,
-                }));
-            }
-        }
-
-        agents.push(json!({
-            "key": cfg.key,
-            "name": cfg.name,
-            "role": cfg.role,
-            "brain": "AI",
-            "persona": cfg.persona,
-            "strategy": cfg.strategy,
-            "address": address,
-            "balance": v8_num(balance),
-            "erc8004Id": erc8004_id,
-            "recentDecisions": recent_decisions,
-            "signal": latest_signal,
-            "walrusProofCount": agent_walrus_proofs.len(),
-            "walrusPurchaseCount": walrus_purchase_count,
-            "walrusProofs": agent_walrus_proofs,
-        }));
+            (
+                idx,
+                json!({
+                    "key": cfg.key,
+                    "name": cfg.name,
+                    "role": cfg.role,
+                    "brain": "AI",
+                    "persona": cfg.persona,
+                    "strategy": cfg.strategy,
+                    "address": address,
+                    "balance": v8_num(balance),
+                    "erc8004Id": erc8004_id,
+                    "recentDecisions": recent_decisions,
+                    "signal": latest_signal,
+                    "walrusProofCount": agent_walrus_proofs.len(),
+                    "walrusPurchaseCount": walrus_purchase_count,
+                    "walrusProofs": agent_walrus_proofs,
+                }),
+            )
+        });
     }
 
+    let mut ordered: Vec<(usize, Value)> = Vec::with_capacity(SWARM_ROSTER.len());
+    while let Some(Ok(item)) = agent_set.join_next().await {
+        ordered.push(item);
+    }
+    ordered.sort_by_key(|(idx, _)| *idx);
+    let agents: Vec<Value> = ordered.into_iter().map(|(_, v)| v).collect();
+
     let count = agents.len();
-    json_response(
-        StatusCode::OK,
-        &json!({ "enabled": true, "count": count, "agents": agents }),
-    )
+    let body = json!({ "enabled": true, "count": count, "agents": agents });
+    state.valkey.set_json(ROSTER_CACHE_KEY, &body, 20).await;
+    json_response(StatusCode::OK, &body)
 }
 
 async fn agents_swarm_redirect() -> Response {

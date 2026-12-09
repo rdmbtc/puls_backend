@@ -45,7 +45,9 @@ fn attach_common_headers(headers: &mut HeaderMap, etag_bytes: &[u8]) {
     );
     headers.insert(
         header::ACCESS_CONTROL_EXPOSE_HEADERS,
-        HeaderValue::from_static("PAYMENT-REQUIRED"),
+        HeaderValue::from_static(
+            "PAYMENT-REQUIRED, ratelimit-limit, ratelimit-remaining, ratelimit-reset",
+        ),
     );
     if let Ok(ev) = HeaderValue::from_str(&compute_etag(etag_bytes)) {
         headers.insert(header::ETAG, ev);
@@ -257,6 +259,13 @@ pub async fn express_global_middleware(
                 &json!({ "error": decision.message_error }),
                 "no-store",
             );
+            apply_cors_headers(
+                resp.headers_mut(),
+                origin.as_deref(),
+                &path,
+                req_allow_headers.as_deref(),
+                false,
+            );
             apply_rate_limit_headers(resp.headers_mut(), &decision);
             return resp;
         }
@@ -410,7 +419,9 @@ fn apply_cors_headers(
     }
     headers.insert(
         header::ACCESS_CONTROL_EXPOSE_HEADERS,
-        HeaderValue::from_static("PAYMENT-REQUIRED"),
+        HeaderValue::from_static(
+            "PAYMENT-REQUIRED, ratelimit-limit, ratelimit-remaining, ratelimit-reset",
+        ),
     );
     if headers.get(header::VARY).and_then(|v| v.to_str().ok())
         != Some("Origin, Accept, Accept-Encoding")

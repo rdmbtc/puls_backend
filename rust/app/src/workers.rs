@@ -918,7 +918,13 @@ async fn maybe_publish_fresh_signal(
 
     let sig_json = crate::db::pg_row_to_json(&row);
     let (_, seal_meta) = crate::signal_vault::ensure_signal_sealed(state, &sig_json, true).await;
+    state.record_agent_action(0, 0, 0, 1);
     state.emit_event(events::SIGNAL_PUBLISHED, sig_json.clone());
+    state
+        .valkey
+        .del(crate::signal_vault::PUBLIC_SIGNALS_CACHE_KEY)
+        .await;
+    state.valkey.del_prefix("v1:agents:pnl:").await;
     info!(
         "[workers] {} published fresh signal '{}' ({stance} {conf_pct}%, sealed={})",
         spec.name,
@@ -995,6 +1001,7 @@ async fn maybe_buy_peer_signal(
 
     match crate::signal_vault::unlock_signal_for_agent(state, &buyer_uid, wid, &sig).await {
         Ok((paid_usdc, tx_id, _unlock_rec)) => {
+            state.record_agent_action(0, 1, 0, 0);
             if let Some(tid) = tx_id.clone() {
                 let st_bg = Arc::clone(state);
                 let tid_bg = tid.clone();
@@ -1133,6 +1140,7 @@ async fn maybe_exit_or_claim_agent_positions(
                 )
                 .await;
                 let _ = wait_circle_tx_settled(state, &tx_id).await;
+                state.record_agent_action(1, 0, 0, 0);
                 info!("[workers] {} claimed winnings (${payout_est:.2}) on {market_id}", spec.name);
                 return;
             }
@@ -1198,6 +1206,7 @@ async fn maybe_exit_or_claim_agent_positions(
             )
             .await;
             let (st, tx_hash, _) = wait_circle_tx_settled(state, &tx_id).await;
+            state.record_agent_action(1, 0, 0, 0);
             let reason_label = if roi >= 0.25 { "Take-profit" } else { "Stop-loss" };
             let msg = json!({
                 "action": "sell",
@@ -1340,6 +1349,7 @@ async fn execute_agent_contract_buy(
         return;
     }
 
+    let mut posted_comment = false;
     if let Some(pool) = state.pg.as_ref() {
         let msg = json!({
             "action": "go",
@@ -1398,9 +1408,11 @@ async fn execute_agent_contract_buy(
             .bind(&comment_body)
             .execute(pool)
             .await;
-            state.market_comments_cache.invalidate("counts:all").await;
+            state.market_comments_cache.invalidate("market_counts").await;
+            posted_comment = true;
         }
     }
+    state.record_agent_action(1, 0, if posted_comment { 1 } else { 0 }, 0);
 
     state.emit_event(
         events::NOTIFICATION_CREATED,
@@ -1749,6 +1761,23 @@ pub fn spawn_background_workers(state: Arc<AppState>) {
         loop {
             tick.tick().await;
             resolve_expired_markets_batch(&st_resolve).await;
+        }
+    });
+
+    // 1d) Periodic cache pre-warmer for hot read endpoints (/api/stats, /api/markets, activity_agg_cache)
+    let st_warm = Arc::clone(&state);
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let mut tick = tokio::time::interval(Duration::from_secs(20));
+        loop {
+            tick.tick().await;
+            let _ = crate::routes_trade::get_market_activity_agg(&st_warm).await;
+            let stats = crate::routes_trade::compute_stats(&st_warm).await;
+            st_warm.valkey.set_json("v1:/api/stats", &stats, 30).await;
+            let m50 = crate::routes_trade::compute_markets_list(&st_warm, 50, 0).await;
+            st_warm.valkey.set_json("v1:markets:50:0", &m50, 30).await;
+            let m10 = crate::routes_trade::compute_markets_list(&st_warm, 10, 0).await;
+            st_warm.valkey.set_json("v1:markets:10:0", &m10, 30).await;
         }
     });
 

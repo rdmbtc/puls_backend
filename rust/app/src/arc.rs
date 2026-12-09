@@ -1,9 +1,10 @@
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::sync::{OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use alloy::network::EthereumWallet;
 use alloy::primitives::{Address, B256, Bytes, U256, keccak256};
-use alloy::providers::{Provider, ProviderBuilder};
+use alloy::providers::{DynProvider, Provider, ProviderBuilder};
 use alloy::signers::local::PrivateKeySigner;
 use alloy::sol;
 use alloy::sol_types::SolCall;
@@ -167,6 +168,23 @@ static EOA_TX_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
 
 fn eoa_tx_lock() -> &'static tokio::sync::Mutex<()> {
     EOA_TX_LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+static READ_PROVIDERS: OnceLock<RwLock<HashMap<String, DynProvider>>> = OnceLock::new();
+
+#[allow(dead_code)]
+pub fn cached_read_provider(url: &str) -> Result<DynProvider, String> {
+    let map = READ_PROVIDERS.get_or_init(|| RwLock::new(HashMap::new()));
+    if let Some(p) = map.read().expect("providers rwlock poisoned").get(url) {
+        return Ok(p.clone());
+    }
+    let parsed: reqwest::Url = url
+        .parse()
+        .map_err(|e| format!("Invalid RPC URL: {e}"))?;
+    let provider = ProviderBuilder::new().connect_http(parsed).erased();
+    let mut g = map.write().expect("providers rwlock poisoned");
+    let entry = g.entry(url.to_string()).or_insert_with(|| provider.clone());
+    Ok(entry.clone())
 }
 
 pub fn normalize_tx_hash(raw: &str) -> String {
@@ -1007,21 +1025,19 @@ pub async fn anchor_walrus_proof_onchain(
 }
 
 /// Read anchored Walrus proofs for a market from `PulsWalrusRegistry.sol`.
-pub async fn get_market_proofs(market_id: u64) -> Result<Vec<MarketProofItem>, String> {
+pub async fn get_market_proofs(
+    state: &AppState,
+    market_id: u64,
+) -> Result<Vec<MarketProofItem>, String> {
     let registry_addr = registry_address_from_env()?;
-    let rpc_url: reqwest::Url = rpc_urls()
-        .into_iter()
-        .next()
-        .unwrap_or_else(|| PUBLIC_ARC_RPC.to_string())
-        .parse()
-        .map_err(|e| format!("Invalid RPC URL: {e}"))?;
-    let provider = ProviderBuilder::new().connect_http(rpc_url);
-    let reg = IPulsWalrusRegistry::new(registry_addr, &provider);
-    let proofs = reg
-        .getMarketProofs(U256::from(market_id))
-        .call()
-        .await
-        .map_err(|e| format!("getMarketProofs failed: {e}"))?;
+    let reg_str = format!("{registry_addr:#x}");
+    let calldata = IPulsWalrusRegistry::getMarketProofsCall {
+        marketId: U256::from(market_id),
+    }
+    .abi_encode();
+    let raw = eth_call_failover(state, &reg_str, &calldata).await?;
+    let proofs = IPulsWalrusRegistry::getMarketProofsCall::abi_decode_returns(&raw)
+        .map_err(|e| format!("getMarketProofs decode failed: {e}"))?;
 
     Ok(proofs
         .into_iter()
@@ -1036,21 +1052,13 @@ pub async fn get_market_proofs(market_id: u64) -> Result<Vec<MarketProofItem>, S
 }
 
 /// Read total proof count from `PulsWalrusRegistry.sol`.
-pub async fn get_walrus_registry_total() -> Result<u64, String> {
+pub async fn get_walrus_registry_total(state: &AppState) -> Result<u64, String> {
     let registry_addr = registry_address_from_env()?;
-    let rpc_url: reqwest::Url = rpc_urls()
-        .into_iter()
-        .next()
-        .unwrap_or_else(|| PUBLIC_ARC_RPC.to_string())
-        .parse()
-        .map_err(|e| format!("Invalid RPC URL: {e}"))?;
-    let provider = ProviderBuilder::new().connect_http(rpc_url);
-    let reg = IPulsWalrusRegistry::new(registry_addr, &provider);
-    let total = reg
-        .totalProofs()
-        .call()
-        .await
-        .map_err(|e| format!("totalProofs failed: {e}"))?;
+    let reg_str = format!("{registry_addr:#x}");
+    let calldata = IPulsWalrusRegistry::totalProofsCall {}.abi_encode();
+    let raw = eth_call_failover(state, &reg_str, &calldata).await?;
+    let total = IPulsWalrusRegistry::totalProofsCall::abi_decode_returns(&raw)
+        .map_err(|e| format!("totalProofs decode failed: {e}"))?;
     Ok(total.try_into().unwrap_or(u64::MAX))
 }
 

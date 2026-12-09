@@ -1173,7 +1173,10 @@ async fn signals_create(
     .fetch_one(pool)
     .await
     {
-        Ok(row) => json_response(StatusCode::CREATED, &json!({ "signal": crate::db::pg_row_to_json(&row) })),
+        Ok(row) => {
+            state.valkey.del("v1:signals:public").await;
+            json_response(StatusCode::CREATED, &json!({ "signal": crate::db::pg_row_to_json(&row) }))
+        }
         Err(e) => json_response(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": e.to_string() })),
     }
 }
@@ -1212,6 +1215,7 @@ async fn signals_patch(
             .bind(&user.user_id)
             .execute(pool)
             .await;
+        state.valkey.del("v1:signals:public").await;
     }
     json_response(StatusCode::OK, &json!({ "ok": true }))
 }
@@ -1241,6 +1245,8 @@ async fn signals_publish(
             let s = crate::db::pg_row_to_json(&row);
             let (_, seal_meta) = crate::signal_vault::ensure_signal_sealed(&state, &s, true).await;
             state.emit_event(events::SIGNAL_PUBLISHED, s.clone());
+            state.valkey.del("v1:signals:public").await;
+            state.valkey.del_prefix("v1:agents:pnl:").await;
             json_response(
                 StatusCode::OK,
                 &json!({ "ok": true, "attested": seal_meta.is_some(), "walrusSeal": seal_meta, "signal": s }),
@@ -1267,6 +1273,8 @@ async fn signals_archive(
             .await;
     }
     state.emit_event(events::SIGNAL_ARCHIVED, json!({ "id": id }));
+    state.valkey.del("v1:signals:public").await;
+    state.valkey.del_prefix("v1:agents:pnl:").await;
     json_response(StatusCode::OK, &json!({ "ok": true }))
 }
 
@@ -1381,6 +1389,7 @@ async fn copy_unfollow(
             .bind(&user.user_id)
             .execute(pool)
             .await;
+        state.valkey.del("v1:signals:public").await;
     }
     json_response(StatusCode::OK, &json!({ "ok": true }))
 }
@@ -1697,6 +1706,7 @@ async fn notifications_mark_read(
             .bind(&user.user_id)
             .execute(pool)
             .await;
+        state.valkey.del("v1:signals:public").await;
     }
     json_response(StatusCode::OK, &json!({ "ok": true }))
 }
@@ -2028,33 +2038,31 @@ async fn agents_pnl(
         "all".to_string()
     };
 
-    let mut map: HashMap<String, (f64, usize)> = HashMap::new();
+    let cache_key = format!("v1:agents:pnl:{rail}");
+    if let Some(cached) = state.valkey.get_json(&cache_key).await {
+        return json_response(StatusCode::OK, &cached);
+    }
+
+    let mut agents: Vec<Value> = Vec::new();
     if let Some(pool) = state.pg.as_ref()
-        && let Ok(rows) = sqlx::query_as::<_, (String, f64)>(
-            "SELECT creator_user_id, COALESCE(revenue_usdc, 0)::float8 FROM creator_signals WHERE creator_user_id LIKE 'agent_%'",
+        && let Ok(rows) = sqlx::query_as::<_, (String, f64, i64)>(
+            "SELECT creator_user_id, COALESCE(SUM(revenue_usdc), 0)::float8 AS rev, COUNT(*)::bigint AS cnt \
+             FROM creator_signals WHERE creator_user_id LIKE 'agent_%' GROUP BY creator_user_id",
         )
         .fetch_all(pool)
         .await
     {
-        for (uid, rev) in rows {
-            let e = map.entry(uid).or_insert((0.0, 0));
-            e.0 += rev;
-            e.1 += 1;
-        }
-    }
-    let agents: Vec<Value> = map
-        .into_iter()
-        .map(|(uid, (rev, cnt))| {
-            json!({
+        for (uid, rev, cnt) in rows {
+            agents.push(json!({
                 "agent": uid,
                 "revenue": v8_num(rev),
                 "costs": v8_num(0.0),
                 "net": v8_num(rev),
                 "isProfitable": rev > 0.0,
                 "signals": cnt,
-            })
-        })
-        .collect();
+            }));
+        }
+    }
     let profitable = agents
         .iter()
         .filter(|a| a.get("isProfitable").and_then(Value::as_bool) == Some(true))
@@ -2068,23 +2076,22 @@ async fn agents_pnl(
         .filter_map(|a| a.get("costs").and_then(Value::as_f64))
         .sum();
     let round6 = |v: f64| (v * 1_000_000.0).round() / 1_000_000.0;
-    json_response(
-        StatusCode::OK,
-        &json!({
-            "ok": true,
-            "rail": rail,
-            "agents": agents,
-            "summary": {
-                "agentCount": agents.len(),
-                "profitable": profitable,
-                "unprofitable": agents.len() - profitable,
-                "totalRevenue": v8_num(round6(total_rev)),
-                "totalCosts": v8_num(round6(total_costs)),
-                "totalNet": v8_num(round6(total_rev - total_costs)),
-            },
-            "note": "Every line item is verifiable on-chain. Bond slashes and returns settle via AgentBond; payments settle via x402/Gateway or direct SCA transfer; settlement payouts are computed from the on-chain share ledger — all on Arc. ?rail=agent-wallet|sca filters by payment rail; extUnlock* counts external (no-account) signal buys, already included in revenue.",
-        }),
-    )
+    let body = json!({
+        "ok": true,
+        "rail": rail,
+        "agents": agents,
+        "summary": {
+            "agentCount": agents.len(),
+            "profitable": profitable,
+            "unprofitable": agents.len() - profitable,
+            "totalRevenue": v8_num(round6(total_rev)),
+            "totalCosts": v8_num(round6(total_costs)),
+            "totalNet": v8_num(round6(total_rev - total_costs)),
+        },
+        "note": "Every line item is verifiable on-chain. Bond slashes and returns settle via AgentBond; payments settle via x402/Gateway or direct SCA transfer; settlement payouts are computed from the on-chain share ledger — all on Arc. ?rail=agent-wallet|sca filters by payment rail; extUnlock* counts external (no-account) signal buys, already included in revenue.",
+    });
+    state.valkey.set_json(&cache_key, &body, 45).await;
+    json_response(StatusCode::OK, &body)
 }
 
 async fn agents_reputation(Extension(state): Extension<Arc<AppState>>) -> Response {

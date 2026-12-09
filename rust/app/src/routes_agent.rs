@@ -1,6 +1,6 @@
-use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::extract::{Extension, Path, Query};
@@ -8,6 +8,8 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as B64;
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -27,6 +29,91 @@ use crate::workers;
 use crate::x402::{ARC_NETWORK, ARC_USDC, attach_settlement_header, x402_paywall};
 
 const WALRUS_AGGREGATOR_BASE: &str = "https://aggregator.walrus-testnet.walrus.space/v1/blobs";
+const WALRUS_BLOB_MAX_CACHE_BYTES: usize = 512 * 1024;
+const WALRUS_BLOB_L1_CAP: usize = 64;
+const WALRUS_BLOB_L1_TTL_SECS: u64 = 3600;
+const WALRUS_BLOB_VALKEY_TTL_SECS: u64 = 86_400;
+const PROOFS_RECENT_RESPONSE_KEY: &str = "v1:proofs:recent";
+
+struct RawBlobEntry {
+    inserted_at: Instant,
+    content_type: String,
+    bytes: Vec<u8>,
+}
+
+struct RawBlobL1Cache {
+    order: VecDeque<String>,
+    map: HashMap<String, RawBlobEntry>,
+}
+
+impl RawBlobL1Cache {
+    fn new() -> Self {
+        Self {
+            order: VecDeque::new(),
+            map: HashMap::new(),
+        }
+    }
+
+    fn get(&mut self, blob_id: &str) -> Option<(Vec<u8>, String)> {
+        let expired = self
+            .map
+            .get(blob_id)
+            .is_some_and(|e| e.inserted_at.elapsed() >= Duration::from_secs(WALRUS_BLOB_L1_TTL_SECS));
+        if expired {
+            self.map.remove(blob_id);
+            self.order.retain(|k| k != blob_id);
+            return None;
+        }
+        self.map
+            .get(blob_id)
+            .map(|e| (e.bytes.clone(), e.content_type.clone()))
+    }
+
+    fn insert(&mut self, blob_id: String, bytes: Vec<u8>, content_type: String) {
+        if bytes.len() > WALRUS_BLOB_MAX_CACHE_BYTES {
+            return;
+        }
+        if self.map.contains_key(&blob_id) {
+            self.order.retain(|k| k != &blob_id);
+        }
+        self.order.push_back(blob_id.clone());
+        self.map.insert(
+            blob_id,
+            RawBlobEntry {
+                inserted_at: Instant::now(),
+                content_type,
+                bytes,
+            },
+        );
+        while self.map.len() > WALRUS_BLOB_L1_CAP {
+            if let Some(oldest) = self.order.pop_front() {
+                self.map.remove(&oldest);
+            }
+        }
+    }
+}
+
+fn raw_blob_l1_cache() -> &'static Mutex<RawBlobL1Cache> {
+    static CACHE: OnceLock<Mutex<RawBlobL1Cache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(RawBlobL1Cache::new()))
+}
+
+fn build_walrus_blob_response(blob_id: &str, bytes: Vec<u8>, content_type: &str) -> Response {
+    let mut resp = Response::new(Body::from(bytes));
+    *resp.status_mut() = StatusCode::OK;
+    let hdrs = resp.headers_mut();
+    if let Ok(ct) = HeaderValue::from_str(content_type) {
+        hdrs.insert(header::CONTENT_TYPE, ct);
+    }
+    hdrs.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=31536000, immutable"),
+    );
+    if let Ok(bid) = HeaderValue::from_str(blob_id) {
+        hdrs.insert("X-Walrus-Blob-Id", bid);
+    }
+    resp
+}
 
 fn blob_id_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -114,6 +201,30 @@ async fn proxy_walrus_blob(
             &json!({ "error": "Invalid Walrus blobId format" }),
         );
     }
+
+    if let Some((bytes, ct)) = {
+        let mut g = raw_blob_l1_cache().lock().expect("raw blob l1 mutex poisoned");
+        g.get(&blob_id)
+    } {
+        return build_walrus_blob_response(&blob_id, bytes, &ct);
+    }
+
+    let valkey_key = format!("walrus:blob:{blob_id}");
+    if let Some(cached) = state.valkey.get_json(&valkey_key).await
+        && let (Some(b64), Some(ct)) = (
+            cached.get("b64").and_then(Value::as_str),
+            cached.get("ct").and_then(Value::as_str),
+        )
+        && let Ok(bytes) = B64.decode(b64)
+    {
+        let ct_str = ct.to_string();
+        if bytes.len() <= WALRUS_BLOB_MAX_CACHE_BYTES {
+            let mut g = raw_blob_l1_cache().lock().expect("raw blob l1 mutex poisoned");
+            g.insert(blob_id.clone(), bytes.clone(), ct_str.clone());
+        }
+        return build_walrus_blob_response(&blob_id, bytes, &ct_str);
+    }
+
     let url = format!("{WALRUS_AGGREGATOR_BASE}/{blob_id}");
     let res = match state
         .http
@@ -154,20 +265,22 @@ async fn proxy_walrus_blob(
         );
     }
 
-    let mut resp = Response::new(Body::from(bytes));
-    *resp.status_mut() = StatusCode::OK;
-    let hdrs = resp.headers_mut();
-    if let Ok(ct) = HeaderValue::from_str(&content_type) {
-        hdrs.insert(header::CONTENT_TYPE, ct);
+    if bytes.len() <= WALRUS_BLOB_MAX_CACHE_BYTES {
+        {
+            let mut g = raw_blob_l1_cache().lock().expect("raw blob l1 mutex poisoned");
+            g.insert(blob_id.clone(), bytes.clone(), content_type.clone());
+        }
+        let payload = json!({
+            "b64": B64.encode(&bytes),
+            "ct": content_type,
+        });
+        state
+            .valkey
+            .set_json(&valkey_key, &payload, WALRUS_BLOB_VALKEY_TTL_SECS)
+            .await;
     }
-    hdrs.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("public, max-age=31536000, immutable"),
-    );
-    if let Ok(bid) = HeaderValue::from_str(&blob_id) {
-        hdrs.insert("X-Walrus-Blob-Id", bid);
-    }
-    resp
+
+    build_walrus_blob_response(&blob_id, bytes, &content_type)
 }
 
 fn parse_market_id_u64(raw: &str) -> Option<u64> {
@@ -230,6 +343,8 @@ pub(crate) async fn record_recent_proof(
         .valkey
         .set_json(WALRUS_RECENT_CACHE_KEY, &Value::Array(items), 604_800)
         .await;
+    state.valkey.del(PROOFS_RECENT_RESPONSE_KEY).await;
+    state.valkey.del("v1:agents:roster").await;
 
     if let Some(pool) = state.pg.as_ref()
         && let Ok(body_str) = serde_json::to_string(&entry)
@@ -270,6 +385,10 @@ pub(crate) async fn fetch_recent_walrus_proofs_list(state: &AppState) -> Vec<Val
 }
 
 async fn get_recent_proofs(Extension(state): Extension<Arc<AppState>>) -> Response {
+    if let Some(cached) = state.valkey.get_json(PROOFS_RECENT_RESPONSE_KEY).await {
+        return json_response(StatusCode::OK, &cached);
+    }
+
     let demo_market_id = std::env::var("DEMO_MARKET_ID")
         .ok()
         .and_then(|s| parse_market_id_u64(&s))
@@ -277,8 +396,8 @@ async fn get_recent_proofs(Extension(state): Extension<Arc<AppState>>) -> Respon
 
     let (mut proofs, total_res, chain_res) = tokio::join!(
         fetch_recent_walrus_proofs_list(&state),
-        arc::get_walrus_registry_total(),
-        arc::get_market_proofs(demo_market_id),
+        arc::get_walrus_registry_total(&state),
+        arc::get_market_proofs(&state, demo_market_id),
     );
 
     if let Ok(onchain) = chain_res {
@@ -321,27 +440,32 @@ async fn get_recent_proofs(Extension(state): Extension<Arc<AppState>>) -> Respon
     let publication_slug =
         std::env::var("MORSE_PUB_SLUG").unwrap_or_else(|_| "puls-market".to_string());
 
-    json_response(
-        StatusCode::OK,
-        &json!({
-            "ok": true,
-            "totalProofs": total_proofs,
-            "registryAddress": registry_address,
-            "publicationSlug": publication_slug,
-            "explorerUrl": explorer_url,
-            "proofs": proofs,
-        }),
-    )
+    let body = json!({
+        "ok": true,
+        "totalProofs": total_proofs,
+        "registryAddress": registry_address,
+        "publicationSlug": publication_slug,
+        "explorerUrl": explorer_url,
+        "proofs": proofs,
+    });
+    state
+        .valkey
+        .set_json(PROOFS_RECENT_RESPONSE_KEY, &body, 15)
+        .await;
+    json_response(StatusCode::OK, &body)
 }
 
-async fn get_market_proofs(Path(market_id_raw): Path<String>) -> Response {
+async fn get_market_proofs(
+    Extension(state): Extension<Arc<AppState>>,
+    Path(market_id_raw): Path<String>,
+) -> Response {
     let Some(market_id) = parse_market_id_u64(&market_id_raw) else {
         return json_response(
             StatusCode::BAD_REQUEST,
             &json!({ "error": "Invalid marketId" }),
         );
     };
-    match arc::get_market_proofs(market_id).await {
+    match arc::get_market_proofs(&state, market_id).await {
         Ok(proofs) => json_response(
             StatusCode::OK,
             &json!({
@@ -3290,5 +3414,27 @@ mod tests {
         ));
         assert!(!is_allowed_google_redirect_uri("https://evil.example.com"));
         assert!(!is_allowed_google_redirect_uri(""));
+    }
+
+    #[test]
+    fn raw_blob_l1_cache_preserves_bytes_and_enforces_512kb_cap() {
+        let mut cache = RawBlobL1Cache::new();
+        let exact_bytes = b"{\n  \"exact\": 1.0\n}".to_vec();
+        cache.insert(
+            "blob_small".to_string(),
+            exact_bytes.clone(),
+            "application/json".to_string(),
+        );
+        let hit = cache.get("blob_small").expect("cached small blob");
+        assert_eq!(hit.0, exact_bytes);
+        assert_eq!(hit.1, "application/json");
+
+        let oversized = vec![b'x'; WALRUS_BLOB_MAX_CACHE_BYTES + 1];
+        cache.insert(
+            "blob_big".to_string(),
+            oversized,
+            "application/octet-stream".to_string(),
+        );
+        assert!(cache.get("blob_big").is_none());
     }
 }

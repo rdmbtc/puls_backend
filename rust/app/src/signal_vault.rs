@@ -30,6 +30,7 @@ use crate::x402::{
 const SEAL_CACHE_PREFIX: &str = "walrus:signal:seal:";
 const UNLOCK_SET_CACHE_PREFIX: &str = "signal:unlocks:";
 const UNLOCK_RECEIPT_CACHE_PREFIX: &str = "walrus:signal:unlock:";
+pub(crate) const PUBLIC_SIGNALS_CACHE_KEY: &str = "v1:signals:public";
 
 #[derive(Clone, Debug)]
 pub struct SealedVaultArtifact {
@@ -296,6 +297,7 @@ pub async fn ensure_signal_sealed(
             });
             let key = format!("{SEAL_CACHE_PREFIX}{}", artifact.signal_id);
             state.valkey.set_json(&key, &seal_meta, 2_592_000).await;
+            state.valkey.del(PUBLIC_SIGNALS_CACHE_KEY).await;
 
             if let Some(pool) = state.pg.as_ref()
                 && let Ok(body_str) = serde_json::to_string(&seal_meta)
@@ -644,6 +646,14 @@ pub async fn list_signals_handler(
     let (viewer_id, unlocked_set) =
         resolve_viewer_and_unlocks(&state, &headers, query_uid, guest_uid).await;
 
+    let clean_creator_filter = creator_filter.map(str::trim).filter(|s| !s.is_empty());
+    let is_public_anon = viewer_id.is_none() && clean_creator_filter.is_none();
+    if is_public_anon
+        && let Some(cached) = state.valkey.get_json(PUBLIC_SIGNALS_CACHE_KEY).await
+    {
+        return json_response(StatusCode::OK, &cached);
+    }
+
     let mut raw_signals: Vec<Value> = if let Some(pool) = state.pg.as_ref()
         && let Ok(rows) = sqlx::query(
             "SELECT * FROM creator_signals WHERE status = 'published' OR ($1 <> '' AND creator_user_id = $1) ORDER BY published_at DESC NULLS LAST, created_at DESC LIMIT 80",
@@ -657,7 +667,7 @@ pub async fn list_signals_handler(
         state.puls_cache.published_signals()
     };
 
-    if let Some(c) = creator_filter.filter(|s| !s.is_empty()) {
+    if let Some(c) = clean_creator_filter {
         raw_signals.retain(|s| jstr(s, "creator_user_id").as_deref() == Some(c));
     }
 
@@ -707,15 +717,16 @@ pub async fn list_signals_handler(
         });
     }
 
-    json_response(
-        StatusCode::OK,
-        &json!({
-            "ok": true,
-            "live": true,
-            "walrusSealed": true,
-            "signals": formatted,
-        }),
-    )
+    let body = json!({
+        "ok": true,
+        "live": true,
+        "walrusSealed": true,
+        "signals": formatted,
+    });
+    if is_public_anon {
+        state.valkey.set_json(PUBLIC_SIGNALS_CACHE_KEY, &body, 15).await;
+    }
+    json_response(StatusCode::OK, &body)
 }
 
 async fn load_signal_by_id(state: &AppState, id: &str) -> Option<Value> {
@@ -967,6 +978,8 @@ async fn record_unlock_and_walrus_receipt(
         .execute(pool)
         .await;
     }
+    state.valkey.del(PUBLIC_SIGNALS_CACHE_KEY).await;
+    state.valkey.del_prefix("v1:agents:pnl:").await;
 
     // 2) Record cryptographic Unlock Receipt on Walrus via Morse + anchor on Arc
     let receipt_payload = json!({
@@ -1237,15 +1250,33 @@ pub async fn unlock_signal_handler(
         }
     }
 
-    let unlock_rec = record_unlock_and_walrus_receipt(
-        &state,
-        &sig,
-        &viewer_id,
-        price_usdc,
-        tx_hash.as_deref(),
-        payment_rail,
-    )
-    .await;
+    // The Walrus unlock receipt (Morse entry + Arc anchor) needs 60 to 90 seconds
+    // of Sui finality. Recording it inline pushed the response past Cloudflare's
+    // 100 second ceiling, so the buyer got a 504 for a payment that had already
+    // settled. The reveal does not need the receipt, so it is written after the
+    // response and picked up on the next read of this signal.
+    let unlock_rec = get_unlock_receipt(&state, &viewer_id, &id).await;
+    let receipt_state = state.clone();
+    let receipt_sig = sig.clone();
+    let receipt_viewer = viewer_id.clone();
+    let receipt_id = id.clone();
+    let receipt_tx = tx_hash.clone();
+    tokio::spawn(async move {
+        record_unlock_and_walrus_receipt(
+            &receipt_state,
+            &receipt_sig,
+            &receipt_viewer,
+            price_usdc,
+            receipt_tx.as_deref(),
+            payment_rail,
+        )
+        .await;
+        tracing::info!(
+            signal_id = %receipt_id,
+            viewer = %receipt_viewer,
+            "unlock receipt recorded"
+        );
+    });
     unlocked_set.insert(id.clone());
 
     let formatted = format_signal_for_viewer(
