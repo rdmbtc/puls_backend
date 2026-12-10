@@ -1,8 +1,11 @@
+use std::fmt::Write as _;
 use std::str::FromStr;
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
-use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions, PgRow, PgSslMode};
+use sqlx::postgres::{
+    PgConnectOptions, PgPool, PgPoolOptions, PgRow, PgSslMode, PgValueFormat, PgValueRef,
+};
 use sqlx::{Column, Row, TypeInfo, ValueRef};
 use tracing::{info, warn};
 
@@ -38,17 +41,23 @@ pub async fn connect_from_env() -> Option<PgPool> {
         .ok()
         .and_then(|v| v.parse().ok())
         .filter(|&n| n > 0)
-        .unwrap_or(20);
+        .unwrap_or(35);
 
     let pool_fut = PgPoolOptions::new()
         .max_connections(max_connections)
-        .acquire_timeout(Duration::from_secs(5))
-        .idle_timeout(Duration::from_secs(10))
+        .min_connections(4.min(max_connections))
+        .acquire_timeout(Duration::from_secs(8))
+        .idle_timeout(Duration::from_secs(300))
+        .max_lifetime(Duration::from_secs(1800))
         .connect_with(opts);
 
-    match tokio::time::timeout(Duration::from_secs(6), pool_fut).await {
+    match tokio::time::timeout(Duration::from_secs(8), pool_fut).await {
         Ok(Ok(pool)) => {
             info!("[db] connected sqlx::PgPool (max={max_connections})");
+            let idx_pool = pool.clone();
+            tokio::spawn(async move {
+                ensure_perf_indexes(&idx_pool).await;
+            });
             Some(pool)
         }
         Ok(Err(e)) => {
@@ -108,13 +117,19 @@ fn decode_column(row: &PgRow, idx: usize, type_name: &str) -> Value {
         "FLOAT8" => row
             .try_get::<f64, _>(idx)
             .ok()
-            .and_then(serde_json::Number::from_f64)
-            .map(Value::Number)
+            .map(crate::express_helpers::v8_num)
+            .unwrap_or(Value::Null),
+        "NUMERIC" => decode_pg_numeric_raw(&raw)
+            .map(crate::express_helpers::v8_num)
             .unwrap_or(Value::Null),
         "JSON" | "JSONB" => row.try_get::<Value, _>(idx).unwrap_or(Value::Null),
         "UUID" => row
             .try_get::<uuid::Uuid, _>(idx)
             .map(|u| Value::String(u.to_string()))
+            .unwrap_or(Value::Null),
+        "DATE" => row
+            .try_get::<chrono::NaiveDate, _>(idx)
+            .map(|d| Value::String(d.format("%Y-%m-%d").to_string()))
             .unwrap_or(Value::Null),
         "TIMESTAMPTZ" => row
             .try_get::<chrono::DateTime<chrono::Utc>, _>(idx)
@@ -131,6 +146,20 @@ fn decode_column(row: &PgRow, idx: usize, type_name: &str) -> Value {
         "INT4[]" => row
             .try_get::<Vec<i32>, _>(idx)
             .map(|v| Value::Array(v.into_iter().map(Value::from).collect()))
+            .unwrap_or(Value::Null),
+        "INT8[]" => row
+            .try_get::<Vec<i64>, _>(idx)
+            .map(|v| Value::Array(v.into_iter().map(Value::from).collect()))
+            .unwrap_or(Value::Null),
+        "FLOAT8[]" => row
+            .try_get::<Vec<f64>, _>(idx)
+            .map(|v| {
+                Value::Array(
+                    v.into_iter()
+                        .map(crate::express_helpers::v8_num)
+                        .collect(),
+                )
+            })
             .unwrap_or(Value::Null),
         _ => {
             if let Ok(s) = row.try_get::<String, _>(idx) {
@@ -180,4 +209,179 @@ pub async fn fetch_pending_limit_orders(pool: &PgPool) -> Result<Vec<Value>, sql
         .fetch_all(pool)
         .await?;
     Ok(rows.iter().map(pg_row_to_json).collect())
+}
+
+async fn ensure_perf_indexes(pool: &PgPool) {
+    let stmts = [
+        "CREATE INDEX IF NOT EXISTS idx_trades_state_created_at ON trades (state, created_at DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_notifications_type_created_at ON notifications (type, created_at DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_comments_target_type_id ON comments (target_type, target_id)",
+    ];
+    for sql in stmts {
+        if let Err(e) = sqlx::query(sql).execute(pool).await {
+            warn!("[db] index ensure skipped ({sql}): {e}");
+        }
+    }
+    info!("[db] performance indexes verified");
+}
+
+/// Decode a PostgreSQL `NUMERIC` value from either binary (`numeric_send`) or text wire format.
+fn decode_pg_numeric_raw(raw: &PgValueRef<'_>) -> Option<f64> {
+    match raw.format() {
+        PgValueFormat::Text => raw
+            .as_str()
+            .ok()
+            .and_then(|s| s.trim().parse::<f64>().ok())
+            .filter(|f| f.is_finite()),
+        PgValueFormat::Binary => raw.as_bytes().ok().and_then(decode_pg_numeric_bytes),
+    }
+}
+
+/// Decode PostgreSQL binary `NUMERIC` wire format (`numeric_send`):
+/// header: `ndigits: u16`, `weight: i16`, `sign: u16`, `dscale: u16`,
+/// followed by `ndigits` base-10000 `u16` digits.
+fn decode_pg_numeric_bytes(bytes: &[u8]) -> Option<f64> {
+    if bytes.len() < 8 {
+        return None;
+    }
+    let ndigits = u16::from_be_bytes([bytes[0], bytes[1]]) as usize;
+    let weight = i16::from_be_bytes([bytes[2], bytes[3]]) as i32;
+    let sign = u16::from_be_bytes([bytes[4], bytes[5]]);
+    let neg = match sign {
+        0x0000 => false, // NUMERIC_POS
+        0x4000 => true,  // NUMERIC_NEG
+        _ => return None, // NaN (0xC000), +Inf (0xD000), -Inf (0xF000)
+    };
+    if ndigits == 0 {
+        return Some(0.0);
+    }
+    if bytes.len() < 8 + ndigits * 2 {
+        return None;
+    }
+
+    let mut digits = Vec::with_capacity(ndigits);
+    for i in 0..ndigits {
+        let off = 8 + i * 2;
+        let d = u16::from_be_bytes([bytes[off], bytes[off + 1]]);
+        if d > 9999 {
+            return None;
+        }
+        digits.push(d);
+    }
+
+    let mut s = String::with_capacity(ndigits * 4 + 16);
+    if neg {
+        s.push('-');
+    }
+
+    if weight < 0 {
+        s.push('0');
+    } else {
+        let int_groups = (weight as usize) + 1;
+        // 10000^78 > f64::MAX (~1.8e308); reject pathological weights without allocating.
+        if int_groups > 80 {
+            return None;
+        }
+        for g in 0..int_groups {
+            let d = if g < digits.len() { digits[g] } else { 0 };
+            if g == 0 {
+                let _ = write!(s, "{d}");
+            } else {
+                let _ = write!(s, "{d:04}");
+            }
+        }
+    }
+
+    let first_frac_idx = if weight < 0 {
+        0usize
+    } else {
+        (weight as usize) + 1
+    };
+    if first_frac_idx < digits.len() {
+        s.push('.');
+        if weight < -1 {
+            let zero_groups = ((-weight) - 1) as usize;
+            // 10000^-82 < f64::MIN_POSITIVE (~2.2e-308).
+            if zero_groups > 85 {
+                return Some(0.0);
+            }
+            for _ in 0..zero_groups {
+                s.push_str("0000");
+            }
+        }
+        for &d in &digits[first_frac_idx..] {
+            let _ = write!(s, "{d:04}");
+        }
+    }
+
+    s.parse::<f64>().ok().filter(|f| f.is_finite())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decode_pg_numeric_bytes;
+
+    fn encode_pg_numeric(weight: i16, sign: u16, dscale: u16, digits: &[u16]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(8 + digits.len() * 2);
+        out.extend_from_slice(&(digits.len() as u16).to_be_bytes());
+        out.extend_from_slice(&weight.to_be_bytes());
+        out.extend_from_slice(&sign.to_be_bytes());
+        out.extend_from_slice(&dscale.to_be_bytes());
+        for &d in digits {
+            out.extend_from_slice(&d.to_be_bytes());
+        }
+        out
+    }
+
+    #[test]
+    fn decodes_zero_and_fractional_trade_amounts() {
+        assert_eq!(decode_pg_numeric_bytes(&encode_pg_numeric(0, 0x0000, 0, &[])), Some(0.0));
+        assert_eq!(decode_pg_numeric_bytes(&encode_pg_numeric(-1, 0x0000, 2, &[3500])), Some(0.35));
+        assert_eq!(
+            decode_pg_numeric_bytes(&encode_pg_numeric(-2, 0x0000, 6, &[100])),
+            Some(0.000001)
+        );
+        assert_eq!(
+            decode_pg_numeric_bytes(&encode_pg_numeric(0, 0x0000, 1, &[2, 5000])),
+            Some(2.5)
+        );
+        assert_eq!(
+            decode_pg_numeric_bytes(&encode_pg_numeric(0, 0x0000, 6, &[1, 9253, 4300])),
+            Some(1.925343)
+        );
+        assert_eq!(
+            decode_pg_numeric_bytes(&encode_pg_numeric(-1, 0x0000, 5, &[3435, 1000])),
+            Some(0.34351)
+        );
+    }
+
+    #[test]
+    fn decodes_integers_negatives_and_trailing_zero_groups() {
+        assert_eq!(
+            decode_pg_numeric_bytes(&encode_pg_numeric(1, 0x0000, 0, &[1])),
+            Some(10000.0)
+        );
+        assert_eq!(
+            decode_pg_numeric_bytes(&encode_pg_numeric(1, 0x4000, 4, &[1, 2345, 6789])),
+            Some(-12345.6789)
+        );
+        assert_eq!(
+            decode_pg_numeric_bytes(&encode_pg_numeric(0, 0x0000, 0, &[1])),
+            Some(1.0)
+        );
+    }
+
+    #[test]
+    fn rejects_special_and_malformed_values() {
+        assert_eq!(decode_pg_numeric_bytes(&encode_pg_numeric(0, 0xC000, 0, &[])), None); // NaN
+        assert_eq!(decode_pg_numeric_bytes(&encode_pg_numeric(0, 0xD000, 0, &[])), None); // +Inf
+        assert_eq!(decode_pg_numeric_bytes(&encode_pg_numeric(0, 0xF000, 0, &[])), None); // -Inf
+        assert_eq!(decode_pg_numeric_bytes(&[0, 1, 0]), None); // truncated header
+        assert_eq!(decode_pg_numeric_bytes(&encode_pg_numeric(0, 0x0000, 0, &[10000])), None); // digit > 9999
+        assert_eq!(decode_pg_numeric_bytes(&encode_pg_numeric(200, 0x0000, 0, &[1])), None); // overflow guard
+        assert_eq!(
+            decode_pg_numeric_bytes(&encode_pg_numeric(-200, 0x0000, 800, &[1])),
+            Some(0.0)
+        ); // underflow guard
+    }
 }
