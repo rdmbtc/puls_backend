@@ -15,6 +15,7 @@ use crate::morse::{PROOF_TYPE_AI_TRADE_RECEIPT, RecordProofInput};
 use crate::ops::{self, GammaResolution};
 use crate::research;
 use crate::state::{AppState, background_enabled, epoch_ms, events};
+use crate::walrus_memory::{self, DeliveredMemoryContext, MemoryEvalTrace};
 
 #[derive(Clone, Debug, Serialize)]
 pub struct SwarmAgentSpec {
@@ -107,6 +108,23 @@ pub struct UpgradedDecisionOutput {
     pub counterargument: String,
     pub risk_note: String,
     pub sources: Vec<research::ResearchSource>,
+    pub memory_eval: Option<MemoryEvalTrace>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryAbEvalOutput {
+    pub agent_key: String,
+    pub agent_name: String,
+    pub role: String,
+    pub strategy: String,
+    pub slug: String,
+    pub question: String,
+    pub market_yes: f64,
+    pub no_memory_run: UpgradedDecisionOutput,
+    pub with_memory_run: UpgradedDecisionOutput,
+    pub memory_eval: MemoryEvalTrace,
+    pub delta: Value,
 }
 
 pub struct MarketCandidate<'a> {
@@ -252,15 +270,141 @@ pub(crate) async fn wait_circle_tx_settled(
 
 /// Evaluate one market candidate for a swarm agent using:
 /// 1) Live web research + CoinMarketCap crypto oracle
-/// 2) Multi-provider LLM reasoning
-/// 3) Historical Brier-score log-odds shrinkage toward market consensus
-/// 4) Fractional Kelly position sizing (`kelly-wasm-rs`)
-/// 5) LMSR pre-trade marginal price-impact & slippage guard
+/// 2) Verified Walrus Agent Memory (`Stored -> Delivered -> Used`, SHA-256 + Arc anchored)
+/// 3) Multi-provider LLM reasoning
+/// 4) Historical Brier-score log-odds shrinkage toward market consensus
+/// 5) Fractional Kelly position sizing (`kelly-wasm-rs`)
+/// 6) LMSR pre-trade marginal price-impact & slippage guard
 pub async fn evaluate_upgraded_trade_decision(
     state: &AppState,
     spec: &SwarmAgentSpec,
     bankroll_usdc: f64,
     mkt: &MarketCandidate<'_>,
+) -> Result<UpgradedDecisionOutput, String> {
+    let (research_bundle, crypto_str, mem_ctx) = tokio::join!(
+        research::research_question(state, mkt.question, 4),
+        fetch_crypto_oracle_note(state, mkt.question),
+        walrus_memory::deliver_verified_walrus_memory(state, spec.key, mkt.slug, mkt.question, 4),
+    );
+    evaluate_trade_with_optional_memory(
+        state,
+        spec,
+        bankroll_usdc,
+        mkt,
+        research_bundle,
+        &crypto_str,
+        Some(mem_ctx),
+    )
+    .await
+}
+
+/// Live A/B evaluation for the same market & research snapshot:
+/// `no_memory_run` (0 Walrus blobs) vs `with_memory_run` (SHA-256 + Arc-verified Walrus memory).
+pub async fn run_memory_ab_eval(
+    state: &AppState,
+    spec: &SwarmAgentSpec,
+    bankroll_usdc: f64,
+    mkt: &MarketCandidate<'_>,
+) -> Result<MemoryAbEvalOutput, String> {
+    let (research_bundle, crypto_str, mem_ctx) = tokio::join!(
+        research::research_question(state, mkt.question, 4),
+        fetch_crypto_oracle_note(state, mkt.question),
+        walrus_memory::deliver_verified_walrus_memory(state, spec.key, mkt.slug, mkt.question, 4),
+    );
+
+    let (no_mem_res, with_mem_res) = tokio::join!(
+        evaluate_trade_with_optional_memory(
+            state,
+            spec,
+            bankroll_usdc,
+            mkt,
+            research_bundle.clone(),
+            &crypto_str,
+            None,
+        ),
+        evaluate_trade_with_optional_memory(
+            state,
+            spec,
+            bankroll_usdc,
+            mkt,
+            research_bundle,
+            &crypto_str,
+            Some(mem_ctx),
+        ),
+    );
+
+    let no_memory_run = no_mem_res?;
+    let with_memory_run = with_mem_res?;
+    let memory_eval = with_memory_run.memory_eval.clone().unwrap_or_else(|| {
+        MemoryEvalTrace {
+            schema: "puls.walrus-memory-eval.v1".to_string(),
+            stored_registry_total: 0,
+            stored_candidate_pool: 0,
+            stored_agent_pool: 0,
+            delivered_count: 0,
+            verified_count: 0,
+            rejected_count: 0,
+            used_count: 0,
+            utilization_pct: 0.0,
+            delivered_blobs: Vec::new(),
+            used_blob_ids: Vec::new(),
+            memory_impact: "No verified Walrus memory blobs available.".to_string(),
+        }
+    });
+
+    let raw_conf_delta =
+        (with_memory_run.raw_confidence as i64) - (no_memory_run.raw_confidence as i64);
+    let cal_conf_delta = (with_memory_run.calibrated_confidence as i64)
+        - (no_memory_run.calibrated_confidence as i64);
+    let kelly_delta =
+        ((with_memory_run.final_usdc - no_memory_run.final_usdc) * 100.0).round() / 100.0;
+    let side_changed = with_memory_run.side != no_memory_run.side;
+
+    let delta = json!({
+        "sideChanged": side_changed,
+        "confidenceDeltaPct": raw_conf_delta,
+        "calibratedConfidenceDeltaPct": cal_conf_delta,
+        "kellyDeltaUsdc": kelly_delta,
+        "utilizationPct": memory_eval.utilization_pct,
+        "deliveredCount": memory_eval.delivered_count,
+        "usedCount": memory_eval.used_count,
+    });
+
+    Ok(MemoryAbEvalOutput {
+        agent_key: spec.key.to_string(),
+        agent_name: spec.name.to_string(),
+        role: spec.role.to_string(),
+        strategy: spec.strategy.to_string(),
+        slug: mkt.slug.to_string(),
+        question: mkt.question.to_string(),
+        market_yes: mkt.pm_yes,
+        no_memory_run,
+        with_memory_run,
+        memory_eval,
+        delta,
+    })
+}
+
+async fn fetch_crypto_oracle_note(state: &AppState, question: &str) -> String {
+    let symbols = research::extract_crypto_symbols(question);
+    if !symbols.is_empty() {
+        research::fetch_crypto_prices(state, &symbols)
+            .await
+            .map(|p| format!("\nLive Crypto Oracle:\n{p}\n"))
+            .unwrap_or_default()
+    } else {
+        String::new()
+    }
+}
+
+async fn evaluate_trade_with_optional_memory(
+    state: &AppState,
+    spec: &SwarmAgentSpec,
+    bankroll_usdc: f64,
+    mkt: &MarketCandidate<'_>,
+    mut research: research::ResearchResult,
+    crypto_str: &str,
+    memory_ctx: Option<DeliveredMemoryContext>,
 ) -> Result<UpgradedDecisionOutput, String> {
     let slug = mkt.slug;
     let question = mkt.question;
@@ -268,37 +412,46 @@ pub async fn evaluate_upgraded_trade_decision(
     let yes_shares = mkt.yes_shares;
     let no_shares = mkt.no_shares;
     let liquidity_b = mkt.liquidity_b;
-    let mut research = research::research_question(state, question, 4).await;
-    let symbols = research::extract_crypto_symbols(question);
-    let crypto_str = if !symbols.is_empty() {
-        research::fetch_crypto_prices(state, &symbols)
-            .await
-            .map(|p| format!("\nLive Crypto Oracle:\n{p}\n"))
-            .unwrap_or_default()
-    } else {
-        String::new()
-    };
+
+    let has_memory = memory_ctx
+        .as_ref()
+        .is_some_and(|m| !m.blobs.is_empty());
+    let memory_prompt_section = memory_ctx
+        .as_ref()
+        .map(|m| m.prompt_block.as_str())
+        .unwrap_or("");
 
     let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
-    let sys = format!(
-        "You are {}, a quantitative prediction forecaster ({}). Today is {today} (UTC). Strategy: {}. \
-         Return ONE strict JSON object only: \
-         {{\"side\":\"YES\"|\"NO\",\"confidence\":<integer 0-100>,\"reasoning\":\"<2-3 concrete sentences citing web evidence>\",\"counterargument\":\"<strongest falsifying scenario>\",\"riskNote\":\"<downside risk summary>\"}}",
-        spec.name, spec.persona, spec.strategy
-    );
+    let sys = if has_memory {
+        format!(
+            "You are {}, a quantitative prediction forecaster ({}). Today is {today} (UTC). Strategy: {}. \
+             You have access to cryptographically verified prior Walrus agent memories (each tagged `[blob:<id>]`). \
+             Return ONE strict JSON object only: \
+             {{\"side\":\"YES\"|\"NO\",\"confidence\":<integer 0-100>,\"reasoning\":\"<2-3 concrete sentences citing web evidence and relevant Walrus memory blob IDs>\",\"counterargument\":\"<strongest falsifying scenario>\",\"riskNote\":\"<downside risk summary>\",\"citedMemoryBlobs\":[\"<exact blobId from context>\"],\"memoryImpact\":\"<1 concrete sentence on how verified Walrus memory shifted your conviction, side, or sizing>\"}}",
+            spec.name, spec.persona, spec.strategy
+        )
+    } else {
+        format!(
+            "You are {}, a quantitative prediction forecaster ({}). Today is {today} (UTC). Strategy: {}. \
+             Return ONE strict JSON object only: \
+             {{\"side\":\"YES\"|\"NO\",\"confidence\":<integer 0-100>,\"reasoning\":\"<2-3 concrete sentences citing web evidence>\",\"counterargument\":\"<strongest falsifying scenario>\",\"riskNote\":\"<downside risk summary>\"}}",
+            spec.name, spec.persona, spec.strategy
+        )
+    };
     let user_msg = format!(
-        "Market: \"{question}\" (slug: {slug})\nMarket YES consensus: {:.1}%\n{}\nWeb research:\n{}",
+        "Market: \"{question}\" (slug: {slug})\nMarket YES consensus: {:.1}%\n{}\nWeb research:\n{}{}",
         pm_yes * 100.0,
         crypto_str,
         if research.brief.is_empty() {
             "(no live search results)"
         } else {
             &research.brief
-        }
+        },
+        memory_prompt_section
     );
 
     let prefer_heavy = spec.brain == "heavy";
-    let (side, raw_conf, reasoning, counterargument, risk_note) = match state
+    let (side, raw_conf, reasoning, counterargument, risk_note, parsed_llm_val) = match state
         .llm_complete(
             &[
                 json!({ "role": "system", "content": sys }),
@@ -347,7 +500,7 @@ pub async fn evaluate_upgraded_trade_decision(
                     .and_then(Value::as_str)
                     .unwrap_or("Maximum loss equals staked USDC on Arc."),
             );
-            (s, conf, rsn, ca, rn)
+            (s, conf, rsn, ca, rn, parsed)
         }
         Err(_) => {
             let s = if pm_yes >= 0.5 {
@@ -365,9 +518,14 @@ pub async fn evaluate_upgraded_trade_decision(
                 ),
                 "Sentiment liquidity shifts could reprice near-term probability.".to_string(),
                 "Bounded stake exposure via fractional Kelly + LMSR slippage cap.".to_string(),
+                json!({}),
             )
         }
     };
+
+    let memory_eval = memory_ctx.map(|ctx| {
+        walrus_memory::finalize_memory_eval_trace(ctx, &parsed_llm_val, &reasoning)
+    });
 
     let prior = if side == "YES" { pm_yes } else { 1.0 - pm_yes };
     let history = state.get_brier_samples(spec.key);
@@ -442,6 +600,7 @@ pub async fn evaluate_upgraded_trade_decision(
         counterargument,
         risk_note,
         sources: research.sources,
+        memory_eval,
     })
 }
 
@@ -1438,10 +1597,30 @@ async fn execute_agent_contract_buy(
             .take(64)
             .collect();
         if !slug_clean.is_empty() {
+            let parent_memory_blobs: Vec<Value> = decision
+                .memory_eval
+                .as_ref()
+                .map(|m| {
+                    m.delivered_blobs
+                        .iter()
+                        .map(|b| {
+                            json!({
+                                "blobId": b.blob_id,
+                                "morseEntryId": b.morse_entry_id,
+                                "sha256Hash": b.sha256_hash,
+                                "sha256Verified": b.sha256_verified,
+                                "arcAnchored": b.arc_anchored,
+                                "used": b.used,
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
             let proof_payload = json!({
-                "schema": "puls.swarm-decision.v2",
+                "schema": "puls.swarm-decision.v3",
                 "agentKey": decision.agent_key,
                 "slug": decision.slug,
+                "question": decision.question,
                 "marketAddress": contract_addr,
                 "side": decision.side,
                 "amountUsdc": decision.final_usdc,
@@ -1449,6 +1628,8 @@ async fn execute_agent_contract_buy(
                 "brier": decision.brier,
                 "lmsrImpact": decision.lmsr_impact,
                 "reasoning": decision.reasoning,
+                "memoryEval": decision.memory_eval,
+                "parentMemoryBlobs": parent_memory_blobs,
                 "ts": chrono::Utc::now().to_rfc3339(),
             });
             let state_bg = Arc::clone(state);
@@ -1458,12 +1639,13 @@ async fn execute_agent_contract_buy(
             let amt_rec = format!("{:.2}", decision.final_usdc);
             let question_rec = decision.question.clone();
             let tx_hash_bg = tx_hash.clone();
+            let mem_eval_bg = decision.memory_eval.clone();
             tokio::spawn(async move {
                 if let Ok(res) = state_bg
                     .morse
                     .record_proof(RecordProofInput {
                         market_id: 1,
-                        slug: slug_rec,
+                        slug: slug_rec.clone(),
                         proof_type: PROOF_TYPE_AI_TRADE_RECEIPT,
                         payload: proof_payload,
                         anchor_onchain: std::env::var("PULS_WALRUS_REGISTRY_ADDRESS")
@@ -1482,6 +1664,26 @@ async fn execute_agent_contract_buy(
                         Some(&question_rec),
                     )
                     .await;
+                    if let Some(me) = mem_eval_bg {
+                        walrus_memory::record_memory_eval_run(
+                            &state_bg,
+                            json!({
+                                "kind": "swarm_trade",
+                                "agentKey": agent_key,
+                                "slug": slug_rec,
+                                "question": question_rec,
+                                "side": side_rec,
+                                "amountUsdc": amt_rec,
+                                "walrusBlobId": res.walrus_blob_id,
+                                "morseEntryId": res.entry_id,
+                                "sha256Hash": res.sha256_hash,
+                                "anchorTxHash": res.anchor.as_ref().map(|a| a.tx_hash.as_str()),
+                                "memoryEval": me,
+                                "timestamp": epoch_ms() / 1000,
+                            }),
+                        )
+                        .await;
+                    }
                 }
             });
         }
@@ -1753,6 +1955,9 @@ pub fn spawn_background_workers(state: Arc<AppState>) {
     // 1b) Background Walrus signal vault sealer (commits published signals onto Walrus + Arc)
     crate::signal_vault::spawn_background_signal_sealer(Arc::clone(&state));
 
+    // 1b-2) Background Sui PoW auto-faucet + SUI->WAL auto-swap keeper
+    crate::sui_faucet::spawn_background_faucet_keeper(state.http.clone());
+
     // 1c) Background settlement reconciler for past-deadline Arc markets
     let st_resolve = Arc::clone(&state);
     tokio::spawn(async move {
@@ -1773,11 +1978,23 @@ pub fn spawn_background_workers(state: Arc<AppState>) {
             tick.tick().await;
             let _ = crate::routes_trade::get_market_activity_agg(&st_warm).await;
             let stats = crate::routes_trade::compute_stats(&st_warm).await;
-            st_warm.valkey.set_json("v1:/api/stats", &stats, 30).await;
+            st_warm.valkey.set_json("v1:/api/stats", &stats, 120).await;
+            let m100 = crate::routes_trade::compute_markets_list(&st_warm, 100, 0).await;
+            if m100.as_array().is_some_and(|a| !a.is_empty()) {
+                st_warm.valkey.set_json("v1:markets:100:0", &m100, 120).await;
+            }
             let m50 = crate::routes_trade::compute_markets_list(&st_warm, 50, 0).await;
-            st_warm.valkey.set_json("v1:markets:50:0", &m50, 30).await;
+            if m50.as_array().is_some_and(|a| !a.is_empty()) {
+                st_warm.valkey.set_json("v1:markets:50:0", &m50, 120).await;
+            }
+            let m50_50 = crate::routes_trade::compute_markets_list(&st_warm, 50, 50).await;
+            if m50_50.as_array().is_some_and(|a| !a.is_empty()) {
+                st_warm.valkey.set_json("v1:markets:50:50", &m50_50, 120).await;
+            }
             let m10 = crate::routes_trade::compute_markets_list(&st_warm, 10, 0).await;
-            st_warm.valkey.set_json("v1:markets:10:0", &m10, 30).await;
+            if m10.as_array().is_some_and(|a| !a.is_empty()) {
+                st_warm.valkey.set_json("v1:markets:10:0", &m10, 120).await;
+            }
         }
     });
 

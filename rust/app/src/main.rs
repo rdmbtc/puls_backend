@@ -14,7 +14,9 @@ mod routes_social;
 mod routes_trade;
 mod signal_vault;
 mod state;
+mod sui_faucet;
 mod units;
+mod walrus_memory;
 mod workers;
 mod x402;
 
@@ -69,10 +71,10 @@ async fn main() {
         .merge(realtime::router())
         .fallback(express_helpers::json_404)
         .layer(CompressionLayer::new())
+        .layer(io_layer)
         .layer(middleware::from_fn(
             express_helpers::express_global_middleware,
         ))
-        .layer(io_layer)
         .layer(Extension(app_state));
 
     let port = std::env::var("PORT")

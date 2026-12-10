@@ -126,6 +126,7 @@ sol! {
         ) external;
 
         function getMarketProofs(uint256 marketId) external view returns (ProofAnchor[] memory);
+        function isAnchored(uint256 marketId, bytes32 sha256Hash) external view returns (bool);
         function totalProofs() external view returns (uint256);
     }
 }
@@ -1060,6 +1061,30 @@ pub async fn get_walrus_registry_total(state: &AppState) -> Result<u64, String> 
     let total = IPulsWalrusRegistry::totalProofsCall::abi_decode_returns(&raw)
         .map_err(|e| format!("totalProofs decode failed: {e}"))?;
     Ok(total.try_into().unwrap_or(u64::MAX))
+}
+
+/// Verify on-chain via `eth_call` whether `(marketId, sha256Hash)` is anchored in `PulsWalrusRegistry.sol`.
+pub async fn is_walrus_proof_anchored(
+    state: &AppState,
+    market_id: u64,
+    sha256_hex: &str,
+) -> Result<bool, String> {
+    let registry_addr = registry_address_from_env()?;
+    let reg_str = format!("{registry_addr:#x}");
+    let clean = sha256_hex.trim().strip_prefix("0x").unwrap_or(sha256_hex.trim());
+    let bytes = hex::decode(clean).map_err(|e| format!("Invalid sha256 hex: {e}"))?;
+    if bytes.len() != 32 {
+        return Err("sha256 hash must be 32 bytes".to_string());
+    }
+    let hash_b256 = B256::from_slice(&bytes);
+    let calldata = IPulsWalrusRegistry::isAnchoredCall {
+        marketId: U256::from(market_id),
+        sha256Hash: hash_b256,
+    }
+    .abi_encode();
+    let raw = eth_call_failover(state, &reg_str, &calldata).await?;
+    IPulsWalrusRegistry::isAnchoredCall::abi_decode_returns(&raw)
+        .map_err(|e| format!("isAnchored decode failed: {e}"))
 }
 
 /// Execute a direct 6-decimal USDC bet from the relayer/agent EOA on Arc Testnet.

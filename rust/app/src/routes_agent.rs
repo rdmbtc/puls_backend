@@ -122,8 +122,10 @@ fn blob_id_regex() -> &'static Regex {
 
 pub fn router() -> Router<()> {
     Router::new()
-        // Walrus + Morse Proof Registry + 1-Click Agent Demo
+        // Walrus + Morse Proof Registry + 1-Click Agent Demo + Verifiable Agent Memory Eval
         .route("/api/walrus/blob/{blob_id}", get(proxy_walrus_blob))
+        .route("/api/walrus/memory-eval/stats", get(get_walrus_memory_eval_stats))
+        .route("/api/walrus/memory-eval/run", post(run_walrus_memory_eval))
         .route("/api/proofs/recent", get(get_recent_proofs))
         .route("/api/proofs/{market_id}", get(get_market_proofs))
         .route("/api/demo/run-agent-bet", post(run_demo_agent_bet))
@@ -191,22 +193,23 @@ fn jstr(v: &Value, key: &str) -> Option<String> {
 
 // ── Walrus Blob Proxy + Arc Proofs + 1-Click Agent Bet Demo ──────────────────
 
-async fn proxy_walrus_blob(
-    Extension(state): Extension<Arc<AppState>>,
-    Path(blob_id): Path<String>,
-) -> Response {
-    if !blob_id_regex().is_match(&blob_id) {
-        return json_response(
+/// Fetch raw immutable bytes for a Walrus blob via L1 -> Valkey -> Walrus Aggregator.
+pub(crate) async fn fetch_walrus_blob_bytes(
+    state: &AppState,
+    blob_id: &str,
+) -> Result<(Vec<u8>, String, &'static str), (StatusCode, String)> {
+    if !blob_id_regex().is_match(blob_id) {
+        return Err((
             StatusCode::BAD_REQUEST,
-            &json!({ "error": "Invalid Walrus blobId format" }),
-        );
+            "Invalid Walrus blobId format".to_string(),
+        ));
     }
 
     if let Some((bytes, ct)) = {
         let mut g = raw_blob_l1_cache().lock().expect("raw blob l1 mutex poisoned");
-        g.get(&blob_id)
+        g.get(blob_id)
     } {
-        return build_walrus_blob_response(&blob_id, bytes, &ct);
+        return Ok((bytes, ct, "l1_cache"));
     }
 
     let valkey_key = format!("walrus:blob:{blob_id}");
@@ -220,27 +223,24 @@ async fn proxy_walrus_blob(
         let ct_str = ct.to_string();
         if bytes.len() <= WALRUS_BLOB_MAX_CACHE_BYTES {
             let mut g = raw_blob_l1_cache().lock().expect("raw blob l1 mutex poisoned");
-            g.insert(blob_id.clone(), bytes.clone(), ct_str.clone());
+            g.insert(blob_id.to_string(), bytes.clone(), ct_str.clone());
         }
-        return build_walrus_blob_response(&blob_id, bytes, &ct_str);
+        return Ok((bytes, ct_str, "valkey_cache"));
     }
 
     let url = format!("{WALRUS_AGGREGATOR_BASE}/{blob_id}");
-    let res = match state
+    let res = state
         .http
         .get(&url)
-        .timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(12))
         .send()
         .await
-    {
-        Ok(r) => r,
-        Err(e) => {
-            return json_response(
+        .map_err(|e| {
+            (
                 StatusCode::BAD_GATEWAY,
-                &json!({ "error": format!("Failed to proxy Walrus blob: {e}") }),
-            );
-        }
-    };
+                format!("Failed to proxy Walrus blob: {e}"),
+            )
+        })?;
     let status = res.status().as_u16();
     let content_type = res
         .headers()
@@ -248,27 +248,21 @@ async fn proxy_walrus_blob(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("application/octet-stream")
         .to_string();
-    let bytes = match res.bytes().await {
-        Ok(b) => b.to_vec(),
-        Err(e) => {
-            return json_response(
-                StatusCode::BAD_GATEWAY,
-                &json!({ "error": format!("Failed to read Walrus blob bytes: {e}") }),
-            );
-        }
-    };
+    let bytes = res.bytes().await.map_err(|e| {
+        (
+            StatusCode::BAD_GATEWAY,
+            format!("Failed to read Walrus blob bytes: {e}"),
+        )
+    })?.to_vec();
     if !(200..300).contains(&status) {
         let code = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
-        return json_response(
-            code,
-            &json!({ "error": format!("Walrus aggregator returned {status}"), "blobId": blob_id }),
-        );
+        return Err((code, format!("Walrus aggregator returned {status}")));
     }
 
     if bytes.len() <= WALRUS_BLOB_MAX_CACHE_BYTES {
         {
             let mut g = raw_blob_l1_cache().lock().expect("raw blob l1 mutex poisoned");
-            g.insert(blob_id.clone(), bytes.clone(), content_type.clone());
+            g.insert(blob_id.to_string(), bytes.clone(), content_type.clone());
         }
         let payload = json!({
             "b64": B64.encode(&bytes),
@@ -280,7 +274,19 @@ async fn proxy_walrus_blob(
             .await;
     }
 
-    build_walrus_blob_response(&blob_id, bytes, &content_type)
+    Ok((bytes, content_type, "walrus_aggregator"))
+}
+
+async fn proxy_walrus_blob(
+    Extension(state): Extension<Arc<AppState>>,
+    Path(blob_id): Path<String>,
+) -> Response {
+    match fetch_walrus_blob_bytes(&state, &blob_id).await {
+        Ok((bytes, content_type, _source)) => {
+            build_walrus_blob_response(&blob_id, bytes, &content_type)
+        }
+        Err((code, msg)) => json_response(code, &json!({ "error": msg, "blobId": blob_id })),
+    }
 }
 
 fn parse_market_id_u64(raw: &str) -> Option<u64> {
@@ -298,6 +304,20 @@ fn parse_market_id_u64(raw: &str) -> Option<u64> {
 }
 
 const WALRUS_RECENT_CACHE_KEY: &str = "walrus:proofs:recent";
+
+static LAST_GOOD_WALRUS_PROOFS: OnceLock<std::sync::RwLock<Vec<Value>>> = OnceLock::new();
+
+fn last_good_proofs_store() -> &'static std::sync::RwLock<Vec<Value>> {
+    LAST_GOOD_WALRUS_PROOFS.get_or_init(|| std::sync::RwLock::new(Vec::new()))
+}
+
+fn update_last_good_proofs(proofs: &[Value]) {
+    if !proofs.is_empty()
+        && let Ok(mut g) = last_good_proofs_store().write()
+    {
+        *g = proofs.to_vec();
+    }
+}
 
 pub(crate) async fn record_recent_proof(
     state: &AppState,
@@ -339,6 +359,7 @@ pub(crate) async fn record_recent_proof(
     });
     items.insert(0, entry.clone());
     items.truncate(30);
+    update_last_good_proofs(&items);
     state
         .valkey
         .set_json(WALRUS_RECENT_CACHE_KEY, &Value::Array(items), 604_800)
@@ -380,77 +401,106 @@ pub(crate) async fn fetch_recent_walrus_proofs_list(state: &AppState) -> Vec<Val
                 proofs.push(val);
             }
         }
+        if !proofs.is_empty() {
+            state
+                .valkey
+                .set_json(WALRUS_RECENT_CACHE_KEY, &Value::Array(proofs.clone()), 604_800)
+                .await;
+        }
     }
+
+    if proofs.is_empty()
+        && let Ok(g) = last_good_proofs_store().read()
+        && !g.is_empty()
+    {
+        return g.clone();
+    }
+    update_last_good_proofs(&proofs);
     proofs
 }
 
 async fn get_recent_proofs(Extension(state): Extension<Arc<AppState>>) -> Response {
-    if let Some(cached) = state.valkey.get_json(PROOFS_RECENT_RESPONSE_KEY).await {
-        return json_response(StatusCode::OK, &cached);
-    }
-
-    let demo_market_id = std::env::var("DEMO_MARKET_ID")
-        .ok()
-        .and_then(|s| parse_market_id_u64(&s))
-        .unwrap_or(1);
-
-    let (mut proofs, total_res, chain_res) = tokio::join!(
-        fetch_recent_walrus_proofs_list(&state),
-        arc::get_walrus_registry_total(&state),
-        arc::get_market_proofs(&state, demo_market_id),
-    );
-
-    if let Ok(onchain) = chain_res {
-        let mut seen: HashSet<String> = proofs
-            .iter()
-            .filter_map(|p| {
-                p.get("sha256Hash")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-            })
-            .collect();
-        for p in onchain.into_iter().rev() {
-            if seen.insert(p.sha256_hash.clone()) {
-                let blob_url = format!(
-                    "https://aggregator.walrus-testnet.walrus.space/v1/blobs/{}",
-                    p.walrus_blob_id
-                );
-                proofs.push(json!({
-                    "marketId": demo_market_id.to_string(),
-                    "sha256Hash": p.sha256_hash,
-                    "morseEntryId": p.morse_entry_id,
-                    "walrusBlobId": p.walrus_blob_id,
-                    "walrusViewUrl": blob_url,
-                    "proofType": p.proof_type,
-                    "timestamp": p.timestamp,
-                }));
-            }
-        }
-    }
-
-    proofs.truncate(20);
-    let registry_address = std::env::var("PULS_WALRUS_REGISTRY_ADDRESS")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-    let explorer_url = registry_address
-        .as_deref()
-        .map(|a| format!("https://testnet.arcscan.app/address/{a}"));
-    let total_proofs = total_res.unwrap_or(proofs.len() as u64);
-    let publication_slug =
-        std::env::var("MORSE_PUB_SLUG").unwrap_or_else(|_| "puls-market".to_string());
-
-    let body = json!({
-        "ok": true,
-        "totalProofs": total_proofs,
-        "registryAddress": registry_address,
-        "publicationSlug": publication_slug,
-        "explorerUrl": explorer_url,
-        "proofs": proofs,
-    });
-    state
+    let st = Arc::clone(&state);
+    let body = state
         .valkey
-        .set_json(PROOFS_RECENT_RESPONSE_KEY, &body, 15)
+        .get_or_swr_if(
+            PROOFS_RECENT_RESPONSE_KEY,
+            20,
+            300,
+            |v| {
+                v.get("proofs")
+                    .and_then(Value::as_array)
+                    .is_some_and(|a| !a.is_empty())
+            },
+            move || async move {
+            let demo_market_id = std::env::var("DEMO_MARKET_ID")
+                .ok()
+                .and_then(|s| parse_market_id_u64(&s))
+                .unwrap_or(1);
+
+            let (mut proofs, total_res, chain_res) = tokio::join!(
+                fetch_recent_walrus_proofs_list(&st),
+                arc::get_walrus_registry_total(&st),
+                arc::get_market_proofs(&st, demo_market_id),
+            );
+
+            if let Ok(onchain) = chain_res {
+                let mut seen: HashSet<String> = proofs
+                    .iter()
+                    .filter_map(|p| {
+                        p.get("sha256Hash")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                    })
+                    .collect();
+                for p in onchain.into_iter().rev() {
+                    if seen.insert(p.sha256_hash.clone()) {
+                        let blob_url = format!(
+                            "https://aggregator.walrus-testnet.walrus.space/v1/blobs/{}",
+                            p.walrus_blob_id
+                        );
+                        proofs.push(json!({
+                            "marketId": demo_market_id.to_string(),
+                            "sha256Hash": p.sha256_hash,
+                            "morseEntryId": p.morse_entry_id,
+                            "walrusBlobId": p.walrus_blob_id,
+                            "walrusViewUrl": blob_url,
+                            "proofType": p.proof_type,
+                            "timestamp": p.timestamp,
+                        }));
+                    }
+                }
+            }
+
+            if proofs.is_empty()
+                && let Ok(g) = last_good_proofs_store().read()
+                && !g.is_empty()
+            {
+                proofs = g.clone();
+            }
+            proofs.truncate(20);
+            update_last_good_proofs(&proofs);
+
+            let registry_address = std::env::var("PULS_WALRUS_REGISTRY_ADDRESS")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let explorer_url = registry_address
+                .as_deref()
+                .map(|a| format!("https://testnet.arcscan.app/address/{a}"));
+            let total_proofs = total_res.unwrap_or(proofs.len() as u64);
+            let publication_slug =
+                std::env::var("MORSE_PUB_SLUG").unwrap_or_else(|_| "puls-market".to_string());
+
+            json!({
+                "ok": true,
+                "totalProofs": total_proofs,
+                "registryAddress": registry_address,
+                "publicationSlug": publication_slug,
+                "explorerUrl": explorer_url,
+                "proofs": proofs,
+            })
+        })
         .await;
     json_response(StatusCode::OK, &body)
 }
@@ -465,16 +515,38 @@ async fn get_market_proofs(
             &json!({ "error": "Invalid marketId" }),
         );
     };
+    let ck = format!("v1:proofs:mkt:{market_id}");
+    if let Some((cached, is_fresh)) = state.valkey.get_l1_swr(&ck, Duration::from_secs(300)) {
+        if !is_fresh {
+            let st = Arc::clone(&state);
+            let ck_bg = ck.clone();
+            let raw_bg = market_id_raw.clone();
+            tokio::spawn(async move {
+                if let Ok(proofs) = arc::get_market_proofs(&st, market_id).await {
+                    let body = json!({
+                        "marketId": raw_bg,
+                        "registryMarketId": market_id.to_string(),
+                        "registryAddress": std::env::var("PULS_WALRUS_REGISTRY_ADDRESS").ok(),
+                        "proofs": proofs,
+                    });
+                    st.valkey.set_json(&ck_bg, &body, 30).await;
+                }
+            });
+        }
+        return json_response(StatusCode::OK, &cached);
+    }
+
     match arc::get_market_proofs(&state, market_id).await {
-        Ok(proofs) => json_response(
-            StatusCode::OK,
-            &json!({
+        Ok(proofs) => {
+            let body = json!({
                 "marketId": market_id_raw,
                 "registryMarketId": market_id.to_string(),
                 "registryAddress": std::env::var("PULS_WALRUS_REGISTRY_ADDRESS").ok(),
                 "proofs": proofs,
-            }),
-        ),
+            });
+            state.valkey.set_json(&ck, &body, 30).await;
+            json_response(StatusCode::OK, &body)
+        }
         Err(e) => json_response(StatusCode::BAD_GATEWAY, &json!({ "error": e })),
     }
 }
@@ -659,6 +731,296 @@ async fn run_demo_agent_bet(
         }
         Err(e) => json_response(StatusCode::BAD_GATEWAY, &json!({ "error": e })),
     };
+    attach_route_limiter_headers(&mut resp, &demo_decision);
+    resp
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WalrusMemoryEvalRequest {
+    agent_key: Option<String>,
+    question: Option<String>,
+    slug: Option<String>,
+    market_yes: Option<f64>,
+    anchor_to_walrus: Option<bool>,
+}
+
+async fn get_walrus_memory_eval_stats(Extension(state): Extension<Arc<AppState>>) -> Response {
+    let st = Arc::clone(&state);
+    let body = state
+        .valkey
+        .get_or_swr("v1:walrus:memory-eval:stats", 15, 180, move || async move {
+            crate::walrus_memory::compute_memory_eval_stats(&st).await
+        })
+        .await;
+    json_response(StatusCode::OK, &body)
+}
+
+async fn run_walrus_memory_eval(
+    Extension(state): Extension<Arc<AppState>>,
+    headers: HeaderMap,
+    payload: Option<Json<WalrusMemoryEvalRequest>>,
+) -> Response {
+    let demo_decision = match take_route_limiter(&state.limiters.demo, &headers) {
+        Ok(d) => d,
+        Err(resp) => return resp,
+    };
+    let req = payload.map(|p| p.0).unwrap_or_default();
+
+    let clean_key = req
+        .agent_key
+        .as_deref()
+        .unwrap_or("vega")
+        .trim()
+        .to_ascii_lowercase();
+    let spec = workers::find_swarm_agent(&clean_key)
+        .unwrap_or(&workers::SWARM_AGENTS[0]);
+
+    // Pick a real live market if caller did not specify one — prefer an active market
+    // overlapping with recent Walrus proofs so judges see genuine context retrieval.
+    let mut question = req
+        .question
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_default();
+    let mut slug = req
+        .slug
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_default();
+    let mut market_yes = req
+        .market_yes
+        .filter(|v| v.is_finite() && *v > 0.02 && *v < 0.98)
+        .unwrap_or(0.52);
+
+    if question.is_empty() {
+        let recent_proofs = fetch_recent_walrus_proofs_list(&state).await;
+        let proof_corpus: String = recent_proofs
+            .iter()
+            .take(25)
+            .filter_map(|p| p.get("question").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let corpus_terms = crate::walrus_memory::tokenize_terms(&proof_corpus);
+
+        let now_sec = epoch_ms() / 1000;
+        let mut best_market: Option<(f64, String, String, f64)> = None;
+        for m in state.puls_cache.all_markets() {
+            if m.get("resolved").and_then(Value::as_bool) == Some(true)
+                || m.get("archived").and_then(Value::as_bool) == Some(true)
+            {
+                continue;
+            }
+            let dl = m.get("deadline").and_then(Value::as_i64).unwrap_or(0);
+            if dl > 0 && dl < now_sec + 300 {
+                continue;
+            }
+            let title = m
+                .get("title")
+                .or_else(|| m.get("question"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or("");
+            let mslug = m
+                .get("slug")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or("");
+            if title.is_empty() || mslug.is_empty() {
+                continue;
+            }
+            let mterms = crate::walrus_memory::tokenize_terms(&format!("{title} {mslug}"));
+            let overlap = mterms.intersection(&corpus_terms).count() as f64;
+            let score = overlap * 2.0 + if title.len() > 20 { 0.5 } else { 0.0 };
+            if best_market.as_ref().is_none_or(|b| score > b.0) {
+                let yes_p = m
+                    .get("yes_price")
+                    .or_else(|| m.get("yesPrice"))
+                    .and_then(Value::as_f64)
+                    .filter(|v| *v > 0.05 && *v < 0.95)
+                    .unwrap_or(0.52);
+                best_market = Some((score, mslug.to_string(), title.to_string(), yes_p));
+            }
+        }
+
+        if let Some((_score, mslug, title, yes_p)) = best_market {
+            slug = mslug;
+            question = title;
+            market_yes = yes_p;
+        } else if let Some(first_proof) = recent_proofs.first() {
+            question = first_proof
+                .get("question")
+                .and_then(Value::as_str)
+                .unwrap_or("Will BTC trade above $100,000 before year-end?")
+                .to_string();
+            slug = first_proof
+                .get("slug")
+                .and_then(Value::as_str)
+                .unwrap_or("active-arc-market")
+                .to_string();
+        } else {
+            question = "Will BTC trade above $100,000 before year-end?".to_string();
+            slug = "btc-100k-year-end".to_string();
+        }
+    }
+    if slug.is_empty() {
+        slug = format!("eval-{}-{}", spec.key, epoch_ms());
+    }
+
+    let bankroll_usdc = 120.0;
+    let mc = workers::MarketCandidate {
+        slug: &slug,
+        question: &question,
+        pm_yes: market_yes,
+        yes_shares: 0.0,
+        no_shares: 0.0,
+        liquidity_b: 100.0,
+    };
+
+    let ab = match workers::run_memory_ab_eval(&state, spec, bankroll_usdc, &mc).await {
+        Ok(res) => res,
+        Err(e) => {
+            let mut resp = json_response(StatusCode::BAD_GATEWAY, &json!({ "error": e }));
+            attach_route_limiter_headers(&mut resp, &demo_decision);
+            return resp;
+        }
+    };
+
+    let should_anchor = req.anchor_to_walrus.unwrap_or(true);
+    let market_id_u64 = std::env::var("DEMO_MARKET_ID")
+        .ok()
+        .and_then(|s| parse_market_id_u64(&s))
+        .unwrap_or(1);
+
+    let eval_receipt_payload = json!({
+        "schema": "puls.walrus-memory-eval.v1",
+        "framework": "Stored -> Delivered -> Used + No-Memory Run",
+        "agentKey": ab.agent_key,
+        "agentName": ab.agent_name,
+        "slug": ab.slug,
+        "question": ab.question,
+        "marketYes": ab.market_yes,
+        "noMemoryRun": {
+            "side": ab.no_memory_run.side,
+            "rawConfidence": ab.no_memory_run.raw_confidence,
+            "calibratedConfidence": ab.no_memory_run.calibrated_confidence,
+            "finalUsdc": ab.no_memory_run.final_usdc,
+            "reasoning": ab.no_memory_run.reasoning,
+            "counterargument": ab.no_memory_run.counterargument,
+        },
+        "withMemoryRun": {
+            "side": ab.with_memory_run.side,
+            "rawConfidence": ab.with_memory_run.raw_confidence,
+            "calibratedConfidence": ab.with_memory_run.calibrated_confidence,
+            "finalUsdc": ab.with_memory_run.final_usdc,
+            "reasoning": ab.with_memory_run.reasoning,
+            "counterargument": ab.with_memory_run.counterargument,
+        },
+        "delta": ab.delta,
+        "memoryEval": ab.memory_eval,
+        "parentMemoryBlobs": ab.memory_eval.delivered_blobs.iter().map(|b| json!({
+            "blobId": b.blob_id,
+            "morseEntryId": b.morse_entry_id,
+            "sha256Hash": b.sha256_hash,
+            "sha256Verified": b.sha256_verified,
+            "arcAnchored": b.arc_anchored,
+            "used": b.used,
+        })).collect::<Vec<_>>(),
+        "timestamp": chrono::Utc::now().to_rfc3339(),
+    });
+
+    let mut eval_proof_json: Option<Value> = None;
+    let mut explorers_json = json!(null);
+    if should_anchor {
+        let eval_slug = format!("memory-eval-{}-{}", ab.agent_key, epoch_ms());
+        if let Ok(pr) = state
+            .morse
+            .record_proof(RecordProofInput {
+                market_id: market_id_u64,
+                slug: eval_slug,
+                proof_type: PROOF_TYPE_AI_TRADE_RECEIPT,
+                payload: eval_receipt_payload.clone(),
+                anchor_onchain: std::env::var("PULS_WALRUS_REGISTRY_ADDRESS")
+                    .map(|s| !s.trim().is_empty())
+                    .unwrap_or(false),
+            })
+            .await
+        {
+            let amt_str = format!("{:.2}", ab.with_memory_run.final_usdc);
+            let q_label = format!("[Memory Eval] {}", ab.question);
+            record_recent_proof(
+                &state,
+                &pr,
+                Some(&ab.agent_key),
+                Some(&ab.with_memory_run.side),
+                Some(&amt_str),
+                None,
+                Some(&q_label),
+            )
+            .await;
+
+            let sui_tx_url = pr
+                .sui_tx_digest
+                .as_deref()
+                .map(|d| format!("https://suiscan.xyz/testnet/tx/{d}"));
+            let arc_anchor_url = pr
+                .anchor
+                .as_ref()
+                .map(|a| format!("https://testnet.arcscan.app/tx/{}", a.tx_hash));
+            explorers_json = json!({
+                "arcAnchorTx": arc_anchor_url,
+                "suiTx": sui_tx_url,
+                "walrusBlob": pr.walrus_view_url,
+            });
+            eval_proof_json = Some(json!(pr));
+        }
+    }
+
+    let summary_record = json!({
+        "kind": "ab_eval",
+        "agentKey": ab.agent_key,
+        "agentName": ab.agent_name,
+        "role": ab.role,
+        "strategy": ab.strategy,
+        "slug": ab.slug,
+        "question": ab.question,
+        "marketYes": ab.market_yes,
+        "noMemoryRun": {
+            "side": ab.no_memory_run.side,
+            "rawConfidence": ab.no_memory_run.raw_confidence,
+            "calibratedConfidence": ab.no_memory_run.calibrated_confidence,
+            "finalUsdc": ab.no_memory_run.final_usdc,
+            "reasoning": ab.no_memory_run.reasoning,
+            "counterargument": ab.no_memory_run.counterargument,
+        },
+        "withMemoryRun": {
+            "side": ab.with_memory_run.side,
+            "rawConfidence": ab.with_memory_run.raw_confidence,
+            "calibratedConfidence": ab.with_memory_run.calibrated_confidence,
+            "finalUsdc": ab.with_memory_run.final_usdc,
+            "reasoning": ab.with_memory_run.reasoning,
+            "counterargument": ab.with_memory_run.counterargument,
+        },
+        "delta": ab.delta,
+        "memoryEval": ab.memory_eval,
+        "evalProof": eval_proof_json,
+        "explorers": explorers_json,
+        "timestamp": epoch_ms() / 1000,
+    });
+
+    crate::walrus_memory::record_memory_eval_run(&state, summary_record.clone()).await;
+
+    let mut resp = json_response(
+        StatusCode::OK,
+        &json!({
+            "ok": true,
+            "eval": summary_record,
+        }),
+    );
     attach_route_limiter_headers(&mut resp, &demo_decision);
     resp
 }
