@@ -105,7 +105,7 @@ struct CacheRule {
 fn public_cache_rules() -> &'static [CacheRule] {
     static RULES: OnceLock<Vec<CacheRule>> = OnceLock::new();
     RULES.get_or_init(|| {
-        let specs: [(&str, u64); 19] = [
+        let specs: [(&str, u64); 21] = [
             (r"^/sitemap\.xml$", 60),
             (
                 r"^/api/(blog|swap|tips|comments|support|referrals)/config/?$",
@@ -124,6 +124,8 @@ fn public_cache_rules() -> &'static [CacheRule] {
             (r"^/api/live/?$", 5),
             (r"^/api/economy/feed/?$", 15),
             (r"^/api/agents/(roster|feed|bonds|house)/?$", 15),
+            (r"^/api/signals/?$", 15),
+            (r"^/api/proofs/(recent|[0-9]+)/?$", 15),
             (r"^/api/oracle/", 15),
             (r"^/api/alpha/list/?$", 20),
             (r"^/api/(points|referrals)/leaderboard/?$", 30),
@@ -293,10 +295,11 @@ pub async fn express_global_middleware(
         .is_some_and(|v| v.eq_ignore_ascii_case("text/event-stream"))
         || path.starts_with("/socket.io");
 
-    let no_compress = matches!(
-        path.as_str(),
-        "/api/copilot/chat" | "/api/agent/chat" | "/api/oracle/ask"
-    );
+    let no_compress = is_streaming
+        || matches!(
+            path.as_str(),
+            "/api/copilot/chat" | "/api/agent/chat" | "/api/oracle/ask"
+        );
     if no_compress {
         req.headers_mut().remove(header::ACCEPT_ENCODING);
     }
@@ -305,6 +308,7 @@ pub async fn express_global_middleware(
         next.run(req).await
     } else {
         let timeout_ms = if path.starts_with("/api/demo")
+            || path.starts_with("/api/walrus/memory-eval/run")
             || path.starts_with("/api/agents/walrus-purchase")
             || path.ends_with("/walrus-buy")
             || path.starts_with("/api/auth/google/exchange")

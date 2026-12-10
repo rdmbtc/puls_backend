@@ -276,7 +276,7 @@ pub async fn deliver_verified_walrus_memory(
             .then_with(|| b.timestamp.cmp(&a.timestamp))
     });
 
-    let inspect_limit = (max_blobs + 4).min(candidates.len());
+    let inspect_limit = (max_blobs + 2).min(candidates.len());
     let mut delivered = Vec::<DeliveredMemoryBlob>::new();
     let mut rejected_count = 0usize;
 
@@ -300,9 +300,24 @@ pub async fn deliver_verified_walrus_memory(
             let sha_ok = computed == cand.sha256_hash;
 
             let arc_anchored = if let Some(mid) = parse_u64_loose(&cand.market_id) {
-                match arc::is_walrus_proof_anchored(state, mid, &computed).await {
-                    Ok(v) => Some(v),
-                    Err(_) => None,
+                let anchor_ck = format!("walrus:arc:anchored:{mid}:{computed}");
+                if state
+                    .valkey
+                    .get_json(&anchor_ck)
+                    .await
+                    .and_then(|v| v.as_bool())
+                    == Some(true)
+                {
+                    Some(true)
+                } else {
+                    match arc::is_walrus_proof_anchored(state, mid, &computed).await {
+                        Ok(true) => {
+                            state.valkey.set_json(&anchor_ck, &json!(true), 604_800).await;
+                            Some(true)
+                        }
+                        Ok(false) => Some(false),
+                        Err(_) => None,
+                    }
                 }
             } else {
                 None
