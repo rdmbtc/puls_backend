@@ -18,8 +18,8 @@ use crate::arc;
 use crate::auth;
 use crate::circle;
 use crate::express_helpers::{
-    attach_route_limiter_headers, check_route_limiter, json_response, take_route_limiter,
-    text_response, v8_num,
+    attach_route_limiter_headers, check_route_limiter, json_response, json_response_wire,
+    take_route_limiter, text_response, v8_num,
 };
 use crate::morse::{PROOF_TYPE_AI_TRADE_RECEIPT, RecordProofInput};
 use crate::reqwest;
@@ -28,7 +28,7 @@ use crate::state::{AppState, epoch_ms};
 use crate::workers;
 use crate::x402::{ARC_NETWORK, ARC_USDC, attach_settlement_header, x402_paywall};
 
-const WALRUS_AGGREGATOR_BASE: &str = "https://aggregator.walrus-testnet.walrus.space/v1/blobs";
+
 const WALRUS_BLOB_MAX_CACHE_BYTES: usize = 512 * 1024;
 const WALRUS_BLOB_L1_CAP: usize = 64;
 const WALRUS_BLOB_L1_TTL_SECS: u64 = 3600;
@@ -228,7 +228,7 @@ pub(crate) async fn fetch_walrus_blob_bytes(
         return Ok((bytes, ct_str, "valkey_cache"));
     }
 
-    let url = format!("{WALRUS_AGGREGATOR_BASE}/{blob_id}");
+    let url = format!("{}/{blob_id}", crate::morse::aggregator_base());
     let res = state
         .http
         .get(&url)
@@ -364,8 +364,8 @@ pub(crate) async fn record_recent_proof(
         .valkey
         .set_json(WALRUS_RECENT_CACHE_KEY, &Value::Array(items), 604_800)
         .await;
-    state.valkey.del(PROOFS_RECENT_RESPONSE_KEY).await;
-    state.valkey.del("v1:agents:roster").await;
+    state.valkey.mark_stale(PROOFS_RECENT_RESPONSE_KEY);
+    state.valkey.mark_stale("v1:agents:roster");
 
     if let Some(pool) = state.pg.as_ref()
         && let Ok(body_str) = serde_json::to_string(&entry)
@@ -421,88 +421,91 @@ pub(crate) async fn fetch_recent_walrus_proofs_list(state: &AppState) -> Vec<Val
 
 async fn get_recent_proofs(Extension(state): Extension<Arc<AppState>>) -> Response {
     let st = Arc::clone(&state);
-    let body = state
+    let wire = state
         .valkey
-        .get_or_swr_if(
+        .get_or_swr_wire_if(
             PROOFS_RECENT_RESPONSE_KEY,
-            20,
+            25,
             300,
             |v| {
                 v.get("proofs")
                     .and_then(Value::as_array)
                     .is_some_and(|a| !a.is_empty())
             },
-            move || async move {
-            let demo_market_id = std::env::var("DEMO_MARKET_ID")
-                .ok()
-                .and_then(|s| parse_market_id_u64(&s))
-                .unwrap_or(1);
-
-            let (mut proofs, total_res, chain_res) = tokio::join!(
-                fetch_recent_walrus_proofs_list(&st),
-                arc::get_walrus_registry_total(&st),
-                arc::get_market_proofs(&st, demo_market_id),
-            );
-
-            if let Ok(onchain) = chain_res {
-                let mut seen: HashSet<String> = proofs
-                    .iter()
-                    .filter_map(|p| {
-                        p.get("sha256Hash")
-                            .and_then(Value::as_str)
-                            .map(str::to_string)
-                    })
-                    .collect();
-                for p in onchain.into_iter().rev() {
-                    if seen.insert(p.sha256_hash.clone()) {
-                        let blob_url = format!(
-                            "https://aggregator.walrus-testnet.walrus.space/v1/blobs/{}",
-                            p.walrus_blob_id
-                        );
-                        proofs.push(json!({
-                            "marketId": demo_market_id.to_string(),
-                            "sha256Hash": p.sha256_hash,
-                            "morseEntryId": p.morse_entry_id,
-                            "walrusBlobId": p.walrus_blob_id,
-                            "walrusViewUrl": blob_url,
-                            "proofType": p.proof_type,
-                            "timestamp": p.timestamp,
-                        }));
-                    }
-                }
-            }
-
-            if proofs.is_empty()
-                && let Ok(g) = last_good_proofs_store().read()
-                && !g.is_empty()
-            {
-                proofs = g.clone();
-            }
-            proofs.truncate(20);
-            update_last_good_proofs(&proofs);
-
-            let registry_address = std::env::var("PULS_WALRUS_REGISTRY_ADDRESS")
-                .ok()
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty());
-            let explorer_url = registry_address
-                .as_deref()
-                .map(|a| format!("https://testnet.arcscan.app/address/{a}"));
-            let total_proofs = total_res.unwrap_or(proofs.len() as u64);
-            let publication_slug =
-                std::env::var("MORSE_PUB_SLUG").unwrap_or_else(|_| "puls-market".to_string());
-
-            json!({
-                "ok": true,
-                "totalProofs": total_proofs,
-                "registryAddress": registry_address,
-                "publicationSlug": publication_slug,
-                "explorerUrl": explorer_url,
-                "proofs": proofs,
-            })
-        })
+            move || async move { compute_recent_proofs(&st).await },
+        )
         .await;
-    json_response(StatusCode::OK, &body)
+    json_response_wire(StatusCode::OK, &wire)
+}
+
+pub(crate) async fn compute_recent_proofs(state: &Arc<AppState>) -> Value {
+    let demo_market_id = std::env::var("DEMO_MARKET_ID")
+        .ok()
+        .and_then(|s| parse_market_id_u64(&s))
+        .unwrap_or(1);
+
+    let (mut proofs, total_res, chain_res) = tokio::join!(
+        fetch_recent_walrus_proofs_list(state),
+        arc::get_walrus_registry_total(state),
+        arc::get_market_proofs(state, demo_market_id),
+    );
+
+    if let Ok(onchain) = chain_res {
+        let mut seen: HashSet<String> = proofs
+            .iter()
+            .filter_map(|p| {
+                p.get("sha256Hash")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .collect();
+        for p in onchain.into_iter().rev() {
+            if seen.insert(p.sha256_hash.clone()) {
+                let blob_url = format!(
+                    "{}/{}", crate::morse::aggregator_base(),
+                    p.walrus_blob_id
+                );
+                proofs.push(json!({
+                    "marketId": demo_market_id.to_string(),
+                    "sha256Hash": p.sha256_hash,
+                    "morseEntryId": p.morse_entry_id,
+                    "walrusBlobId": p.walrus_blob_id,
+                    "walrusViewUrl": blob_url,
+                    "proofType": p.proof_type,
+                    "timestamp": p.timestamp,
+                }));
+            }
+        }
+    }
+
+    if proofs.is_empty()
+        && let Ok(g) = last_good_proofs_store().read()
+        && !g.is_empty()
+    {
+        proofs = g.clone();
+    }
+    proofs.truncate(20);
+    update_last_good_proofs(&proofs);
+
+    let registry_address = std::env::var("PULS_WALRUS_REGISTRY_ADDRESS")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let explorer_url = registry_address
+        .as_deref()
+        .map(|a| format!("https://testnet.arcscan.app/address/{a}"));
+    let total_proofs = total_res.unwrap_or(proofs.len() as u64);
+    let publication_slug =
+        std::env::var("MORSE_PUB_SLUG").unwrap_or_else(|_| "puls-market".to_string());
+
+    json!({
+        "ok": true,
+        "totalProofs": total_proofs,
+        "registryAddress": registry_address,
+        "publicationSlug": publication_slug,
+        "explorerUrl": explorer_url,
+        "proofs": proofs,
+    })
 }
 
 async fn get_market_proofs(
@@ -683,15 +686,20 @@ async fn run_demo_agent_bet(
         "timestamp": chrono::Utc::now().to_rfc3339(),
     });
 
+    // The browser gives this request 12s before it aborts, so the Walrus write gets
+    // a short budget and a congestion message instead of a silent hang.
     let mut resp = match state
         .morse
-        .record_proof(RecordProofInput {
-            market_id,
-            slug,
-            proof_type: PROOF_TYPE_AI_TRADE_RECEIPT,
-            payload: proof_payload.clone(),
-            anchor_onchain: true,
-        })
+        .record_proof_with_budget(
+            RecordProofInput {
+                market_id,
+                slug,
+                proof_type: PROOF_TYPE_AI_TRADE_RECEIPT,
+                payload: proof_payload.clone(),
+                anchor_onchain: true,
+            },
+            Duration::from_secs(9),
+        )
         .await
     {
         Ok(proof_result) => {
@@ -729,7 +737,17 @@ async fn run_demo_agent_bet(
                 }),
             )
         }
-        Err(e) => json_response(StatusCode::BAD_GATEWAY, &json!({ "error": e })),
+        Err(e) => {
+            let friendly = if e.contains("budget") || e.contains("timeout") || e.contains("Too many failures") {
+                "Walrus is between epochs and rejected the write. The bet was not placed; try again in a minute.".to_string()
+            } else {
+                e
+            };
+            json_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                &json!({ "error": friendly, "retryable": true }),
+            )
+        }
     };
     attach_route_limiter_headers(&mut resp, &demo_decision);
     resp
@@ -747,13 +765,13 @@ struct WalrusMemoryEvalRequest {
 
 async fn get_walrus_memory_eval_stats(Extension(state): Extension<Arc<AppState>>) -> Response {
     let st = Arc::clone(&state);
-    let body = state
+    let wire = state
         .valkey
-        .get_or_swr("v1:walrus:memory-eval:stats", 15, 180, move || async move {
+        .get_or_swr_wire("v1:walrus:memory-eval:stats", 20, 300, move || async move {
             crate::walrus_memory::compute_memory_eval_stats(&st).await
         })
         .await;
-    json_response(StatusCode::OK, &body)
+    json_response_wire(StatusCode::OK, &wire)
 }
 
 async fn run_walrus_memory_eval(
@@ -935,52 +953,11 @@ async fn run_walrus_memory_eval(
 
     let mut eval_proof_json: Option<Value> = None;
     let mut explorers_json = json!(null);
-    if should_anchor {
-        let eval_slug = format!("memory-eval-{}-{}", ab.agent_key, epoch_ms());
-        if let Ok(pr) = state
-            .morse
-            .record_proof(RecordProofInput {
-                market_id: market_id_u64,
-                slug: eval_slug,
-                proof_type: PROOF_TYPE_AI_TRADE_RECEIPT,
-                payload: eval_receipt_payload.clone(),
-                anchor_onchain: std::env::var("PULS_WALRUS_REGISTRY_ADDRESS")
-                    .map(|s| !s.trim().is_empty())
-                    .unwrap_or(false),
-            })
-            .await
-        {
-            let amt_str = format!("{:.2}", ab.with_memory_run.final_usdc);
-            let q_label = format!("[Memory Eval] {}", ab.question);
-            record_recent_proof(
-                &state,
-                &pr,
-                Some(&ab.agent_key),
-                Some(&ab.with_memory_run.side),
-                Some(&amt_str),
-                None,
-                Some(&q_label),
-            )
-            .await;
+    let mut anchoring_json = json!({"status": "skipped"});
+    let eval_id = format!("memory-eval-{}-{}", ab.agent_key, epoch_ms());
 
-            let sui_tx_url = pr
-                .sui_tx_digest
-                .as_deref()
-                .map(|d| format!("https://suiscan.xyz/testnet/tx/{d}"));
-            let arc_anchor_url = pr
-                .anchor
-                .as_ref()
-                .map(|a| format!("https://testnet.arcscan.app/tx/{}", a.tx_hash));
-            explorers_json = json!({
-                "arcAnchorTx": arc_anchor_url,
-                "suiTx": sui_tx_url,
-                "walrusBlob": pr.walrus_view_url,
-            });
-            eval_proof_json = Some(json!(pr));
-        }
-    }
-
-    let summary_record = json!({
+    let mut summary_record = json!({
+        "evalId": eval_id,
         "kind": "ab_eval",
         "agentKey": ab.agent_key,
         "agentName": ab.agent_name,
@@ -1007,12 +984,90 @@ async fn run_walrus_memory_eval(
         },
         "delta": ab.delta,
         "memoryEval": ab.memory_eval,
-        "evalProof": eval_proof_json,
-        "explorers": explorers_json,
+        "evalProof": Value::Null,
+        "explorers": Value::Null,
+        "anchoring": Value::Null,
         "timestamp": epoch_ms() / 1000,
     });
 
+    if should_anchor {
+        let eval_slug = format!("memory-eval-{}-{}", ab.agent_key, epoch_ms());
+        let anchor_input = RecordProofInput {
+            market_id: market_id_u64,
+            slug: eval_slug,
+            proof_type: PROOF_TYPE_AI_TRADE_RECEIPT,
+            payload: eval_receipt_payload.clone(),
+            anchor_onchain: std::env::var("PULS_WALRUS_REGISTRY_ADDRESS")
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false),
+        };
+        // Walrus testnet can be mid-epoch-change for minutes at a time: never let the
+        // HTTP request wait for it. Bounded attempt here, background retries after.
+        match state
+            .morse
+            .record_proof_with_budget(anchor_input.clone(), anchor_budget())
+            .await
+        {
+            Ok(pr) => {
+                let amt_str = format!("{:.2}", ab.with_memory_run.final_usdc);
+                let q_label = format!("[Memory Eval] {}", ab.question);
+                record_recent_proof(
+                    &state,
+                    &pr,
+                    Some(&ab.agent_key),
+                    Some(&ab.with_memory_run.side),
+                    Some(&amt_str),
+                    None,
+                    Some(&q_label),
+                )
+                .await;
+
+                let sui_tx_url = pr
+                    .sui_tx_digest
+                    .as_deref()
+                    .map(|d| format!("https://suiscan.xyz/testnet/tx/{d}"));
+                let arc_anchor_url = pr
+                    .anchor
+                    .as_ref()
+                    .map(|a| format!("https://testnet.arcscan.app/tx/{}", a.tx_hash));
+                explorers_json = json!({
+                    "arcAnchorTx": arc_anchor_url,
+                    "suiTx": sui_tx_url,
+                    "walrusBlob": pr.walrus_view_url,
+                });
+                anchoring_json = json!({"status": "anchored"});
+                eval_proof_json = Some(json!(pr));
+            }
+            Err(e) => {
+                tracing::warn!("[memory-eval] anchor deferred: {e}");
+                anchoring_json = json!({
+                    "status": "deferred",
+                    "reason": e,
+                    "retry": "queued in the background; the receipt anchors when Walrus accepts writes",
+                });
+                crate::walrus_memory::queue_pending_anchor(
+                    &state,
+                    anchor_input.market_id,
+                    &anchor_input.slug,
+                    anchor_input.payload.clone(),
+                    &eval_id,
+                    &ab.agent_key,
+                    &ab.question,
+                    &ab.with_memory_run.side,
+                    &format!("{:.2}", ab.with_memory_run.final_usdc),
+                    anchor_input.anchor_onchain,
+                )
+                .await;
+            }
+        }
+    }
+
+    summary_record["evalProof"] = eval_proof_json.clone().unwrap_or(Value::Null);
+    summary_record["explorers"] = explorers_json.clone();
+    summary_record["anchoring"] = anchoring_json.clone();
+
     crate::walrus_memory::record_memory_eval_run(&state, summary_record.clone()).await;
+
 
     let mut resp = json_response(
         StatusCode::OK,
@@ -1023,6 +1078,81 @@ async fn run_walrus_memory_eval(
     );
     attach_route_limiter_headers(&mut resp, &demo_decision);
     resp
+}
+
+
+/// How long an HTTP request may wait for a Walrus write before the anchor is deferred.
+fn anchor_budget() -> Duration {
+    std::env::var("PULS_ANCHOR_BUDGET_SECS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|n| *n > 0)
+        .map(Duration::from_secs)
+        .unwrap_or_else(|| Duration::from_secs(15))
+}
+
+/// Walrus testnet goes through an epoch change every day and its public publisher
+/// rate-limits writes. A receipt that cannot anchor inside the request budget is
+/// retried here with backoff, and the stored eval is patched when it lands.
+fn spawn_anchor_retry(
+    state: Arc<AppState>,
+    input: RecordProofInput,
+    eval_id: String,
+    agent_key: String,
+    question: String,
+    side: String,
+    amount: String,
+) {
+    tokio::spawn(async move {
+        const DELAYS: [u64; 7] = [5, 15, 45, 120, 300, 600, 900];
+        for delay in DELAYS {
+            tokio::time::sleep(Duration::from_secs(delay)).await;
+            match state
+                .morse
+                .record_proof_with_budget(input.clone(), Duration::from_secs(45))
+                .await
+            {
+                Ok(pr) => {
+                    record_recent_proof(
+                        &state,
+                        &pr,
+                        Some(&agent_key),
+                        Some(&side),
+                        Some(&amount),
+                        None,
+                        Some(&format!("[Memory Eval] {question}")),
+                    )
+                    .await;
+                    let sui_tx_url = pr
+                        .sui_tx_digest
+                        .as_deref()
+                        .map(|d| format!("https://suiscan.xyz/testnet/tx/{d}"));
+                    let arc_anchor_url = pr
+                        .anchor
+                        .as_ref()
+                        .map(|a| format!("https://testnet.arcscan.app/tx/{}", a.tx_hash));
+                    let explorers = json!({
+                        "arcAnchorTx": arc_anchor_url,
+                        "suiTx": sui_tx_url,
+                        "walrusBlob": pr.walrus_view_url,
+                    });
+                    crate::walrus_memory::mark_eval_anchored(
+                        &state,
+                        &eval_id,
+                        json!(pr),
+                        explorers,
+                    )
+                    .await;
+                    tracing::info!("[memory-eval] deferred anchor landed for {eval_id}");
+                    return;
+                }
+                Err(e) => {
+                    tracing::warn!("[memory-eval] anchor retry for {eval_id} failed: {e}");
+                }
+            }
+        }
+        tracing::warn!("[memory-eval] giving up on {eval_id} after every retry");
+    });
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1175,13 +1305,16 @@ async fn execute_agent_walrus_buy(
 
     let mut resp = match state
         .morse
-        .record_proof(RecordProofInput {
-            market_id: market_id_u64,
-            slug: latest_slug.clone(),
-            proof_type: PROOF_TYPE_AI_TRADE_RECEIPT,
-            payload: receipt_payload.clone(),
-            anchor_onchain: true,
-        })
+        .record_proof_with_budget(
+            RecordProofInput {
+                market_id: market_id_u64,
+                slug: latest_slug.clone(),
+                proof_type: PROOF_TYPE_AI_TRADE_RECEIPT,
+                payload: receipt_payload.clone(),
+                anchor_onchain: true,
+            },
+            Duration::from_secs(9),
+        )
         .await
     {
         Ok(proof_result) => {
@@ -3695,28 +3828,29 @@ async fn streams_history(Extension(state): Extension<Arc<AppState>>) -> Response
 }
 
 async fn streams_stats_summary(Extension(state): Extension<Arc<AppState>>) -> Response {
-    if let Some(pool) = state.pg.as_ref()
-        && let Ok((total, active, acc, sett)) = sqlx::query_as::<_, (i64, i64, f64, f64)>(
-            "SELECT COUNT(*), COUNT(*) FILTER (WHERE status = 'active'), COALESCE(SUM(accrued_micro), 0)::float8 / 1e6, COALESCE(SUM(settled_micro), 0)::float8 / 1e6 FROM payment_streams",
-        )
-        .fetch_one(pool)
-        .await
-    {
-        return json_response(
-            StatusCode::OK,
-            &json!({
-                "live": false,
-                "totalStreams": total,
-                "active": active,
-                "streamedUsdc": v8_num(acc),
-                "settledUsdc": v8_num(sett),
-            }),
-        );
-    }
-    json_response(
-        StatusCode::OK,
-        &json!({ "live": false, "totalStreams": 0, "active": 0, "streamedUsdc": 0, "settledUsdc": 0 }),
-    )
+    let st = Arc::clone(&state);
+    let wire = state
+        .valkey
+        .get_or_swr_wire("v1:streams:summary", 15, 300, move || async move {
+            if let Some(pool) = st.pg.as_ref()
+                && let Ok((total, active, acc, sett)) = sqlx::query_as::<_, (i64, i64, f64, f64)>(
+                    "SELECT COUNT(*), COUNT(*) FILTER (WHERE status = 'active'), COALESCE(SUM(accrued_micro), 0)::float8 / 1e6, COALESCE(SUM(settled_micro), 0)::float8 / 1e6 FROM payment_streams",
+                )
+                .fetch_one(pool)
+                .await
+            {
+                return json!({
+                    "live": false,
+                    "totalStreams": total,
+                    "active": active,
+                    "streamedUsdc": v8_num(acc),
+                    "settledUsdc": v8_num(sett),
+                });
+            }
+            json!({ "live": false, "totalStreams": 0, "active": 0, "streamedUsdc": 0, "settledUsdc": 0 })
+        })
+        .await;
+    json_response_wire(StatusCode::OK, &wire)
 }
 
 async fn swap_estimate(

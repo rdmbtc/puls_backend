@@ -63,14 +63,25 @@ fn now_secs() -> u64 {
 }
 
 /// Sign a 30-day HS256 Puls Direct JWT.
+///
+/// `iat` is always restamped and an already-past `exp` is always replaced: a
+/// re-signed payload must never inherit the expiry of the token it came from,
+/// otherwise `/api/auth/refresh` hands the client a token that is expired on
+/// arrival and the browser loops on 401 forever.
 pub fn sign_puls_direct_token(payload: &Value) -> Result<String, String> {
     let secret = puls_session_secret();
-    let iat = now_secs();
-    let exp = iat + 30 * 24 * 3600;
+    let issued_at = now_secs();
 
     let mut obj = payload.as_object().cloned().unwrap_or_default();
-    obj.entry("iat").or_insert_with(|| Value::from(iat));
-    obj.entry("exp").or_insert_with(|| Value::from(exp));
+    obj.insert("iat".to_string(), Value::from(issued_at));
+    let exp_is_future = obj
+        .get("exp")
+        .and_then(Value::as_u64)
+        .map(|exp| exp > issued_at)
+        .unwrap_or(false);
+    if !exp_is_future {
+        obj.insert("exp".to_string(), Value::from(issued_at + 30 * 24 * 3600));
+    }
 
     encode(
         &Header::new(Algorithm::HS256),
@@ -80,8 +91,28 @@ pub fn sign_puls_direct_token(payload: &Value) -> Result<String, String> {
     .map_err(|e| e.to_string())
 }
 
+/// Re-issue a verified payload with a brand-new validity window.
+/// Used by `/api/auth/refresh` so a returning user gets a genuinely fresh
+/// token instead of a re-signed copy of the expired claims.
+pub fn freshen_direct_payload(payload: &Value, ttl_secs: u64) -> Value {
+    let issued_at = now_secs();
+    let mut obj = payload.as_object().cloned().unwrap_or_default();
+    obj.insert("iat".to_string(), Value::from(issued_at));
+    obj.insert(
+        "exp".to_string(),
+        Value::from(issued_at.saturating_add(ttl_secs.max(60))),
+    );
+    Value::Object(obj)
+}
+
 /// Strictly verify a Puls Direct HS256 JWT. Rejects unsigned, forged, legacy, or expired tokens.
 pub fn verify_puls_direct_token(token: &str) -> Option<Value> {
+    verify_puls_direct_token_with_grace(token, 0)
+}
+
+/// Verify a Puls Direct HS256 JWT, optionally allowing tokens expired up to `max_expired_secs` ago
+/// (strictly used by `/api/auth/refresh` so returning users seamlessly renew without 401 loops).
+pub fn verify_puls_direct_token_with_grace(token: &str, max_expired_secs: u64) -> Option<Value> {
     let token = token.trim();
     if token.is_empty() {
         return None;
@@ -94,7 +125,7 @@ pub fn verify_puls_direct_token(token: &str) -> Option<Value> {
     let secret = puls_session_secret();
     let mut validation = Validation::new(Algorithm::HS256);
     validation.leeway = 0;
-    validation.validate_exp = true;
+    validation.validate_exp = max_expired_secs == 0;
     validation.required_spec_claims.clear();
 
     let data = decode::<Value>(
@@ -103,6 +134,13 @@ pub fn verify_puls_direct_token(token: &str) -> Option<Value> {
         &validation,
     )
     .ok()?;
+    if max_expired_secs > 0 {
+        let exp = data.claims.get("exp").and_then(Value::as_u64)?;
+        let now = now_secs();
+        if now > exp.saturating_add(max_expired_secs) {
+            return None;
+        }
+    }
     Some(data.claims)
 }
 
@@ -427,6 +465,17 @@ mod tests {
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use hmac::{Hmac, Mac};
 
+    /// Sign a payload verbatim, keeping past `exp` values intact — used to build
+    /// genuinely expired tokens for the refresh/grace tests.
+    fn raw_sign(payload: &Value) -> String {
+        let h = URL_SAFE_NO_PAD.encode(r#"{"alg":"HS256","typ":"JWT"}"#);
+        let b = URL_SAFE_NO_PAD.encode(payload.to_string());
+        let mut mac = Hmac::<Sha256>::new_from_slice(puls_session_secret().as_bytes()).expect("hmac");
+        mac.update(format!("{h}.{b}").as_bytes());
+        let sig = URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes());
+        format!("{h}.{b}.{sig}")
+    }
+
     fn sample_payload() -> Value {
         json!({
             "sub": "supabase_11111111-2222-3333-4444-555555555555",
@@ -535,5 +584,63 @@ mod tests {
             .await
             .is_none()
         );
+    }
+
+    #[test]
+    fn direct_token_grace_window_allows_recent_expiry_and_rejects_old_or_forged() {
+        let now = now_secs();
+        // Raw signature keeps the past `exp` intact — `sign_puls_direct_token`
+        // deliberately restamps expired claims and cannot produce this token.
+        let recently_expired = raw_sign(&json!({
+            "sub": "supabase_grace_user",
+            "iat": now.saturating_sub(3600),
+            "exp": now.saturating_sub(120),
+        }));
+        // Strictly expired for regular API auth:
+        assert!(verify_puls_direct_token(&recently_expired).is_none());
+        // Accepted within 14-day refresh grace window:
+        let claims = verify_puls_direct_token_with_grace(&recently_expired, 14 * 24 * 3600)
+            .expect("within grace");
+        assert_eq!(claims["sub"], "supabase_grace_user");
+        // Rejected when grace window is smaller than expiry delta:
+        assert!(verify_puls_direct_token_with_grace(&recently_expired, 60).is_none());
+        // Tampered signature must always be rejected even with grace window:
+        let tampered = format!("{recently_expired}x");
+        assert!(verify_puls_direct_token_with_grace(&tampered, 14 * 24 * 3600).is_none());
+    }
+
+    #[test]
+    fn refresh_reissues_expired_token_with_future_expiry() {
+        let now = now_secs();
+        let expired = raw_sign(&json!({
+            "sub": "user_1",
+            "email": "a@b.c",
+            "iat": now.saturating_sub(7200),
+            "exp": now.saturating_sub(3600),
+        }));
+        let claims = verify_puls_direct_token_with_grace(&expired, 14 * 24 * 3600)
+            .expect("expired token inside the grace window");
+        let fresh = sign_puls_direct_token(&freshen_direct_payload(&claims, 30 * 24 * 3600))
+            .expect("sign refreshed token");
+        let got = verify_puls_direct_token(&fresh).expect("refreshed token must authenticate");
+        assert_eq!(got["sub"], "user_1");
+        assert_eq!(got["email"], "a@b.c");
+        assert!(
+            got["exp"].as_u64().expect("exp")
+                > now_secs() + 29 * 24 * 3600,
+            "refreshed token must live for ~30 days"
+        );
+    }
+
+    #[test]
+    fn signer_never_emits_already_expired_token() {
+        let now = now_secs();
+        let token = sign_puls_direct_token(&json!({
+            "sub": "user_2",
+            "iat": now.saturating_sub(7200),
+            "exp": now.saturating_sub(3600),
+        }))
+        .expect("sign");
+        assert!(verify_puls_direct_token(&token).is_some());
     }
 }

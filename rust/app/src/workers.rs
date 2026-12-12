@@ -1081,9 +1081,8 @@ async fn maybe_publish_fresh_signal(
     state.emit_event(events::SIGNAL_PUBLISHED, sig_json.clone());
     state
         .valkey
-        .del(crate::signal_vault::PUBLIC_SIGNALS_CACHE_KEY)
-        .await;
-    state.valkey.del_prefix("v1:agents:pnl:").await;
+        .mark_stale(crate::signal_vault::PUBLIC_SIGNALS_CACHE_KEY);
+    state.valkey.mark_stale_prefix("v1:agents:pnl:");
     info!(
         "[workers] {} published fresh signal '{}' ({stance} {conf_pct}%, sealed={})",
         spec.name,
@@ -1879,7 +1878,7 @@ async fn resolve_expired_markets_batch(state: &AppState) {
         tokio::time::sleep(Duration::from_millis(80)).await;
     }
     if changed {
-        state.valkey.del_prefix("v1:markets:").await;
+        state.valkey.mark_stale_prefix("v1:markets:");
     }
 }
 
@@ -1958,6 +1957,9 @@ pub fn spawn_background_workers(state: Arc<AppState>) {
     // 1b-2) Background Sui PoW auto-faucet + SUI->WAL auto-swap keeper
     crate::sui_faucet::spawn_background_faucet_keeper(state.http.clone());
 
+    // 1b-3) Retry Walrus anchors that were deferred during an epoch change
+    crate::walrus_memory::spawn_anchor_keeper(Arc::clone(&state));
+
     // 1c) Background settlement reconciler for past-deadline Arc markets
     let st_resolve = Arc::clone(&state);
     tokio::spawn(async move {
@@ -1969,32 +1971,90 @@ pub fn spawn_background_workers(state: Arc<AppState>) {
         }
     });
 
-    // 1d) Periodic cache pre-warmer for hot read endpoints (/api/stats, /api/markets, activity_agg_cache)
+    // 1d) Periodic staggered cache pre-warmer for hot read endpoints so users get ~1ms L1 hits
+    // without saturating PostgreSQL with concurrent full-table scans.
     let st_warm = Arc::clone(&state);
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(2)).await;
-        let mut tick = tokio::time::interval(Duration::from_secs(20));
+        let mut tick = tokio::time::interval(Duration::from_secs(60));
+        let mut cycle: u64 = 0;
         loop {
             tick.tick().await;
             let _ = crate::routes_trade::get_market_activity_agg(&st_warm).await;
-            let stats = crate::routes_trade::compute_stats(&st_warm).await;
-            st_warm.valkey.set_json("v1:/api/stats", &stats, 120).await;
-            let m100 = crate::routes_trade::compute_markets_list(&st_warm, 100, 0).await;
-            if m100.as_array().is_some_and(|a| !a.is_empty()) {
-                st_warm.valkey.set_json("v1:markets:100:0", &m100, 120).await;
+
+            // Phase 1 (every 60s): fast/hot user-facing feeds (markets, stats, live, signals, feed, proofs)
+            let (stats, live, master_mkts) = tokio::join!(
+                crate::routes_trade::compute_stats(&st_warm),
+                crate::routes_trade::compute_live(&st_warm),
+                crate::routes_trade::compute_markets_list(&st_warm, 150, 0),
+            );
+            st_warm.valkey.set_json("v1:/api/stats", &stats, 180).await;
+            st_warm.valkey.set_json("v1:/api/live", &live, 90).await;
+
+            if let Value::Array(ref all_mkts) = master_mkts
+                && !all_mkts.is_empty()
+            {
+                st_warm
+                    .valkey
+                    .set_json("v1:markets:master:150", &master_mkts, 180)
+                    .await;
+                for (lim, off) in [(100usize, 0usize), (50, 0), (50, 50), (15, 0), (10, 0)] {
+                    let slice = Value::Array(all_mkts.iter().skip(off).take(lim).cloned().collect());
+                    st_warm
+                        .valkey
+                        .set_json(&format!("v1:markets:slice:{lim}:{off}"), &slice, 180)
+                        .await;
+                }
             }
-            let m50 = crate::routes_trade::compute_markets_list(&st_warm, 50, 0).await;
-            if m50.as_array().is_some_and(|a| !a.is_empty()) {
-                st_warm.valkey.set_json("v1:markets:50:0", &m50, 120).await;
+
+            let (sigs, feed, proofs, econ) = tokio::join!(
+                crate::signal_vault::compute_public_signals(&st_warm),
+                crate::routes_social::compute_agents_feed(&st_warm, 40),
+                crate::routes_agent::compute_recent_proofs(&st_warm),
+                crate::routes_trade::compute_economy_feed(&st_warm, 100),
+            );
+            if sigs
+                .get("signals")
+                .and_then(Value::as_array)
+                .is_some_and(|a| !a.is_empty())
+            {
+                st_warm.valkey.set_json("v1:signals:public", &sigs, 180).await;
             }
-            let m50_50 = crate::routes_trade::compute_markets_list(&st_warm, 50, 50).await;
-            if m50_50.as_array().is_some_and(|a| !a.is_empty()) {
-                st_warm.valkey.set_json("v1:markets:50:50", &m50_50, 120).await;
+            st_warm.valkey.set_json("v1:agents:feed:40", &feed, 150).await;
+            if proofs
+                .get("proofs")
+                .and_then(Value::as_array)
+                .is_some_and(|a| !a.is_empty())
+            {
+                st_warm
+                    .valkey
+                    .set_json("v1:proofs:recent:response", &proofs, 180)
+                    .await;
             }
-            let m10 = crate::routes_trade::compute_markets_list(&st_warm, 10, 0).await;
-            if m10.as_array().is_some_and(|a| !a.is_empty()) {
-                st_warm.valkey.set_json("v1:markets:10:0", &m10, 120).await;
+            st_warm.valkey.set_json("v1:economy:feed:100", &econ, 180).await;
+
+            // Phase 2 (boot + every 3m): heavier aggregations (leaderboard, roster, pnl, blog, memory-eval)
+            if cycle % 3 == 0 {
+                let (lb_master, roster, pnl, blog, mem_stats) = tokio::join!(
+                    crate::routes_trade::compute_leaderboard_master(&st_warm),
+                    crate::routes_core::compute_agents_roster(&st_warm),
+                    crate::routes_social::compute_agents_pnl(&st_warm, "all"),
+                    crate::routes_social::compute_blog_list(&st_warm, 30, None, None),
+                    crate::walrus_memory::compute_memory_eval_stats(&st_warm),
+                );
+                if lb_master.as_array().is_some_and(|a| !a.is_empty()) {
+                    st_warm.valkey.mark_stale_prefix("lb:v3:");
+                    st_warm.valkey.set_json("lb:v3:master_all", &lb_master, 300).await;
+                }
+                st_warm.valkey.set_json("v1:agents:roster", &roster, 300).await;
+                st_warm.valkey.set_json("v1:agents:pnl:all", &pnl, 300).await;
+                st_warm.valkey.set_json("v1:blog:list:30::", &blog, 300).await;
+                st_warm
+                    .valkey
+                    .set_json("v1:walrus:memory-eval:stats", &mem_stats, 300)
+                    .await;
             }
+            cycle = cycle.wrapping_add(1);
         }
     });
 

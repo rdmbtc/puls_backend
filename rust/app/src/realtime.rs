@@ -226,10 +226,40 @@ pub struct SseQuery {
 
 pub fn router() -> Router<()> {
     Router::new()
+        .route("/", get(root_ws_handler))
         .route("/ws", get(raw_ws_handler))
         .route("/api/trade/stream", get(trade_stream_sse))
         .route("/api/stream", get(trade_stream_sse))
         .route("/stream", get(trade_stream_sse))
+}
+
+async fn root_ws_handler(
+    Extension(state): Extension<Arc<AppState>>,
+    req: axum::extract::Request,
+) -> axum::response::Response {
+    let is_ws = req
+        .headers()
+        .get(axum::http::header::UPGRADE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.eq_ignore_ascii_case("websocket"));
+    if is_ws {
+        let (mut parts, _) = req.into_parts();
+        if let Ok(ws) =
+            <WebSocketUpgrade as axum::extract::FromRequestParts<()>>::from_request_parts(
+                &mut parts,
+                &(),
+            )
+            .await
+        {
+            return ws
+                .on_upgrade(move |socket| handle_raw_ws(socket, state))
+                .into_response();
+        }
+    }
+    crate::express_helpers::json_response(
+        axum::http::StatusCode::OK,
+        &serde_json::json!({ "ok": true, "service": "puls-backend" }),
+    )
 }
 
 async fn raw_ws_handler(
@@ -283,7 +313,7 @@ async fn trade_stream_sse(
         .map(|s| s.trim().to_lowercase())
         .filter(|s| !s.is_empty());
     let rx = state.event_tx.subscribe();
-    let stream = BroadcastStream::new(rx).filter_map(move |res| {
+    let live_stream = BroadcastStream::new(rx).filter_map(move |res| {
         let Ok(evt) = res else {
             return None;
         };
@@ -305,10 +335,14 @@ async fn trade_stream_sse(
         let data = serde_json::to_string(&safe).unwrap_or_default();
         Some(Ok(Event::default().event("trade").data(data)))
     });
+    let initial = tokio_stream::once(Ok::<Event, Infallible>(
+        Event::default().comment("connected"),
+    ));
+    let stream = initial.chain(live_stream);
 
     Sse::new(stream).keep_alive(
         KeepAlive::new()
-            .interval(Duration::from_secs(20))
+            .interval(Duration::from_secs(15))
             .text("heartbeat"),
     )
 }

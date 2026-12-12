@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -10,7 +11,8 @@ use crate::routes_agent::{fetch_recent_walrus_proofs_list, fetch_walrus_blob_byt
 use crate::state::{AppState, epoch_ms};
 
 const WALRUS_MEMORY_EVALS_KEY: &str = "walrus:memory:evals:recent";
-const WALRUS_AGGREGATOR_PUBLIC_BASE: &str = "https://aggregator.walrus-testnet.walrus.space/v1/blobs";
+const PENDING_ANCHORS_KEY: &str = "walrus:anchor:pending";
+
 
 const STOPWORDS: &[&str] = &[
     "will", "the", "and", "for", "with", "that", "this", "from", "before", "after", "into",
@@ -83,6 +85,77 @@ struct MemoryCandidate {
     slug: String,
     timestamp: i64,
     relevance_score: f64,
+}
+
+const MEMORY_MAINNET_AGGREGATOR: &str = "https://aggregator.walrus-mainnet.walrus.space/v1/blobs";
+const MEMORY_TESTNET_AGGREGATOR: &str = "https://aggregator.walrus-testnet.walrus.space/v1/blobs";
+
+fn memory_blob_targets(record: &Value, primary: &str) -> Vec<String> {
+    // Only Walrus-specific metadata is authoritative; generic `network` can mean Arc.
+    let network = extract_str(record, &["walrusNetwork", "walrus_network", "morseNetwork"]);
+    let known = match network.trim().to_ascii_lowercase().as_str() {
+        "mainnet" => Some(MEMORY_MAINNET_AGGREGATOR),
+        "testnet" => Some(MEMORY_TESTNET_AGGREGATOR),
+        _ => None,
+    };
+    if let Some(base) = known {
+        return vec![base.to_string()];
+    }
+    // Historical records often have only a view URL. Infer *only* from exact
+    // canonical origins/paths, never issue a request to a record-supplied URL.
+    for key in ["walrusViewUrl", "walrus_view_url", "viewUrl"] {
+        if let Some(url) = record.get(key).and_then(Value::as_str) {
+            for base in [MEMORY_MAINNET_AGGREGATOR, MEMORY_TESTNET_AGGREGATOR] {
+                if url.starts_with(&format!("{base}/")) {
+                    return vec![base.to_string()];
+                }
+            }
+        }
+    }
+    let mut targets = vec![primary.trim_end_matches('/').to_string()];
+    for base in [MEMORY_MAINNET_AGGREGATOR, MEMORY_TESTNET_AGGREGATOR] {
+        if !targets.iter().any(|s| s == base) {
+            targets.push(base.to_string());
+        }
+    }
+    targets
+}
+
+async fn fetch_memory_blob(
+    http: &crate::reqwest::Client,
+    blob_id: &str,
+    targets: &[String],
+    budget: std::time::Duration,
+) -> Result<(Vec<u8>, String), String> {
+    // Keep even a stalled primary from consuming the legacy fallback's budget.
+    // No shared blob-only cache: it carries no network provenance.
+    if blob_id.is_empty() || !blob_id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-') {
+        return Err("Invalid Walrus blob ID".to_string());
+    }
+    let attempt_budget = budget / targets.len().max(1) as u32;
+    let mut last_error = "No Walrus aggregator targets".to_string();
+    let fetch = async {
+        for base in targets {
+            let url = format!("{}/{blob_id}", base.trim_end_matches('/'));
+            let attempt = async {
+                let response = http.get(&url).timeout(attempt_budget).send().await
+                    .map_err(|e| e.to_string())?;
+                if !response.status().is_success() {
+                    return Err(format!("Walrus aggregator returned {}", response.status()));
+                }
+                let bytes = response.bytes().await.map_err(|e| e.to_string())?.to_vec();
+                Ok((bytes, url))
+            };
+            match tokio::time::timeout(attempt_budget, attempt).await {
+                Ok(Ok(result)) => return Ok(result),
+                Ok(Err(error)) => last_error = error,
+                Err(_) => last_error = "Walrus aggregator attempt timed out".to_string(),
+            }
+        }
+        Err(last_error)
+    };
+    tokio::time::timeout(budget, fetch).await
+        .map_err(|_| "Walrus memory fetch budget exceeded".to_string())?
 }
 
 fn normalize_hex_hash(raw: &str) -> String {
@@ -400,7 +473,7 @@ pub async fn deliver_verified_walrus_memory(
         };
 
         delivered.push(DeliveredMemoryBlob {
-            walrus_view_url: format!("{WALRUS_AGGREGATOR_PUBLIC_BASE}/{}", cand.blob_id),
+            walrus_view_url: format!("{}/{}", crate::morse::aggregator_base(), cand.blob_id),
             blob_id: cand.blob_id,
             morse_entry_id: cand.morse_entry_id,
             market_id: if cand.market_id.is_empty() {
@@ -614,7 +687,7 @@ pub async fn record_memory_eval_run(state: &AppState, summary: Value) {
         .valkey
         .set_json(WALRUS_MEMORY_EVALS_KEY, &Value::Array(items), 604_800)
         .await;
-    state.valkey.del("v1:walrus:memory-eval:stats").await;
+    state.valkey.mark_stale("v1:walrus:memory-eval:stats");
 
     if let Some(pool) = state.pg.as_ref()
         && let Ok(body_str) = serde_json::to_string(&summary)
@@ -630,6 +703,200 @@ pub async fn record_memory_eval_run(state: &AppState, summary: Value) {
         .bind(&body_str)
         .execute(pool)
         .await;
+    }
+}
+
+/// Queue an eval receipt whose Walrus anchor could not be written inside the request
+/// budget. The queue lives in Valkey, so a backend restart does not lose it.
+pub async fn queue_pending_anchor(
+    state: &AppState,
+    market_id: u64,
+    slug: &str,
+    payload: Value,
+    eval_id: &str,
+    agent_key: &str,
+    question: &str,
+    side: &str,
+    amount: &str,
+    anchor_onchain: bool,
+) {
+    let mut items = state
+        .valkey
+        .get_json(PENDING_ANCHORS_KEY)
+        .await
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default();
+
+    // one entry per eval, newest attempt metadata kept
+    items.retain(|it| it.get("evalId").and_then(Value::as_str) != Some(eval_id));
+    items.insert(
+        0,
+        json!({
+            "evalId": eval_id,
+            "marketId": market_id,
+            "slug": slug,
+            "payload": payload,
+            "agentKey": agent_key,
+            "question": question,
+            "side": side,
+            "amount": amount,
+            "anchorOnchain": anchor_onchain,
+            "attempts": 0,
+            "queuedAt": crate::state::epoch_ms() / 1000,
+        }),
+    );
+    items.truncate(60);
+    state
+        .valkey
+        .set_json(PENDING_ANCHORS_KEY, &Value::Array(items), 604_800)
+        .await;
+    tracing::info!("[memory-eval] {eval_id} queued for a later Walrus anchor");
+}
+
+/// Drain the pending-anchor queue. Runs on boot and every minute, so a receipt
+/// queued before a restart still lands once Walrus accepts writes again.
+pub async fn drain_pending_anchors(state: &Arc<AppState>) {
+    const MAX_ATTEMPTS: u64 = 240;
+
+    let items = state
+        .valkey
+        .get_json(PENDING_ANCHORS_KEY)
+        .await
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default();
+    if items.is_empty() {
+        return;
+    }
+
+    let mut kept: Vec<Value> = Vec::new();
+    for mut item in items {
+        let attempts = item.get("attempts").and_then(Value::as_u64).unwrap_or(0) + 1;
+        let eval_id = item
+            .get("evalId")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let slug = item
+            .get("slug")
+            .and_then(Value::as_str)
+            .unwrap_or("memory-eval")
+            .to_string();
+        let market_id = item.get("marketId").and_then(Value::as_u64).unwrap_or(1);
+        let payload = item.get("payload").cloned().unwrap_or(Value::Null);
+        let anchor_onchain = item
+            .get("anchorOnchain")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let agent_key = item
+            .get("agentKey")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let question = item
+            .get("question")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let side = item
+            .get("side")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let amount = item
+            .get("amount")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+
+        let res = state
+            .morse
+            .record_proof_with_budget(
+                crate::morse::RecordProofInput {
+                    market_id,
+                    slug,
+                    proof_type: crate::morse::PROOF_TYPE_AI_TRADE_RECEIPT,
+                    payload,
+                    anchor_onchain,
+                },
+                std::time::Duration::from_secs(60),
+            )
+            .await;
+
+        match res {
+            Ok(pr) => {
+                let sui_tx_url = pr
+                    .sui_tx_digest
+                    .as_deref()
+                    .map(|d| format!("https://suiscan.xyz/testnet/tx/{d}"));
+                let arc_anchor_url = pr
+                    .anchor
+                    .as_ref()
+                    .map(|a| format!("https://testnet.arcscan.app/tx/{}", a.tx_hash));
+                let explorers = json!({
+                    "arcAnchorTx": arc_anchor_url,
+                    "suiTx": sui_tx_url,
+                    "walrusBlob": pr.walrus_view_url,
+                });
+                mark_eval_anchored(state, &eval_id, json!(pr), explorers).await;
+                tracing::info!("[memory-eval] queued anchor landed for {eval_id} after {attempts} tries");
+            }
+            Err(e) => {
+                if attempts >= MAX_ATTEMPTS {
+                    tracing::warn!("[memory-eval] dropping {eval_id} after {attempts} tries: {e}");
+                    continue;
+                }
+                item["attempts"] = json!(attempts);
+                item["lastError"] = json!(e);
+                kept.push(item);
+            }
+        }
+    }
+
+    if kept.len() > 60 {
+        kept.truncate(60);
+    }
+    state
+        .valkey
+        .set_json(PENDING_ANCHORS_KEY, &Value::Array(kept), 604_800)
+        .await;
+}
+
+/// Boot-time worker: retries queued anchors until Walrus accepts writes.
+pub fn spawn_anchor_keeper(state: Arc<AppState>) {
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(90));
+        loop {
+            tick.tick().await;
+            drain_pending_anchors(&state).await;
+        }
+    });
+}
+
+/// Patch a stored eval run once its deferred Walrus anchor finally lands.
+pub async fn mark_eval_anchored(state: &AppState, eval_id: &str, proof: Value, explorers: Value) {
+    let mut items = state
+        .valkey
+        .get_json(WALRUS_MEMORY_EVALS_KEY)
+        .await
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default();
+    let mut changed = false;
+    for item in items.iter_mut() {
+        if item.get("evalId").and_then(Value::as_str) == Some(eval_id) {
+            item["evalProof"] = proof.clone();
+            item["explorers"] = explorers.clone();
+            item["anchoring"] = json!({"status": "anchored", "late": true});
+            changed = true;
+            break;
+        }
+    }
+    if changed {
+        state
+            .valkey
+            .set_json(WALRUS_MEMORY_EVALS_KEY, &Value::Array(items), 604_800)
+            .await;
+        state.valkey.mark_stale("v1:walrus:memory-eval:stats");
     }
 }
 
@@ -785,9 +1052,36 @@ mod tests {
             schema: "puls.swarm-decision.v2".to_string(),
             relevance_score: 5.5,
             used: false,
-            walrus_view_url: format!("{WALRUS_AGGREGATOR_PUBLIC_BASE}/{id}"),
+            walrus_view_url: format!("{}/{id}", crate::morse::aggregator_base()),
             timestamp: 1_796_900_000,
         }
+    }
+
+    #[test]
+    fn legacy_memory_targets_include_both_networks_without_trusting_record_urls() {
+        let primary = "https://aggregator.walrus-mainnet.walrus.space/v1/blobs";
+        let targets = memory_blob_targets(&json!({"walrusViewUrl": "http://127.0.0.1/private"}), primary);
+        assert_eq!(targets, vec![primary.to_string(),
+            "https://aggregator.walrus-testnet.walrus.space/v1/blobs".to_string()]);
+        let explicit = memory_blob_targets(&json!({"walrusNetwork": "testnet"}), primary);
+        assert_eq!(explicit, vec!["https://aggregator.walrus-testnet.walrus.space/v1/blobs".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn legacy_memory_fetch_recovers_after_primary_404_with_exact_source_url() {
+        use axum::{Router, routing::get};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let app = Router::new()
+            .route("/mainnet/{id}", get(|| async { axum::http::StatusCode::NOT_FOUND }))
+            .route("/testnet/{id}", get(|| async { "historical bytes" }));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let targets = vec![format!("{base}/mainnet"), format!("{base}/testnet")];
+        let result = fetch_memory_blob(&crate::reqwest::Client::new(), "old_blob_id", &targets,
+            std::time::Duration::from_secs(1)).await.unwrap();
+        assert_eq!(result.0, b"historical bytes");
+        assert_eq!(result.1, format!("{base}/testnet/old_blob_id"));
+        server.abort();
     }
 
     #[test]

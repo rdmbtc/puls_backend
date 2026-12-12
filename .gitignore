@@ -61,3 +61,28 @@ certs/
 **/target/
 *.replay_hold
 !.env.example
+
+# Private keys and signing credentials
+*.key
+*.pem
+*.pk
+*.p12
+*.pfx
+*.jks
+*.keystore
+key.properties
+
+# Runtime data, temporary work, and build outputs
+storage/
+tmp/
+logs/
+.logs/
+build/
+out/
+cache/
+coverage/
+
+# Local bundles and memory exports may contain secrets
+*.tgz
+*.tar.gz
+memory-context.jsonl

@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use tracing::warn;
 
 use crate::arc;
-use crate::express_helpers::{extract_client_key, json_response, v8_num};
+use crate::express_helpers::{extract_client_key, json_response, json_response_wire, v8_num};
 use crate::state::AppState;
 
 pub const ARC_NETWORK: &str = "eip155:5042002";
@@ -893,6 +893,18 @@ async fn x402_payments(
 ) -> Response {
     let limit = q.limit.unwrap_or(20).clamp(1, 100) as i64;
     let type_filter = q.kind.unwrap_or_default().trim().to_lowercase();
+    let ck = format!("v1:x402:payments:{limit}:{type_filter}");
+    let st = Arc::clone(&state);
+    let wire = state
+        .valkey
+        .get_or_swr_wire(&ck, 10, 180, move || async move {
+            compute_x402_payments(&st, limit, &type_filter).await
+        })
+        .await;
+    json_response_wire(StatusCode::OK, &wire)
+}
+
+async fn compute_x402_payments(state: &AppState, limit: i64, type_filter: &str) -> Value {
     let seller = seller_address();
     let seller_explorer = seller
         .as_ref()
@@ -905,7 +917,7 @@ async fn x402_payments(
                 "SELECT id::text, endpoint, payer, pay_to, amount_usdc::float8 AS amount_usdc, network, gateway_tx, raw, created_at \
                  FROM x402_payments WHERE endpoint = $1 ORDER BY created_at DESC LIMIT $2",
             )
-            .bind(&type_filter)
+            .bind(type_filter)
             .bind(limit)
             .fetch_all(pool)
             .await
@@ -999,22 +1011,19 @@ async fn x402_payments(
         0.0
     };
 
-    json_response(
-        StatusCode::OK,
-        &json!({
-            "seller": seller,
-            "sellerExplorerUrl": seller_explorer,
-            "summary": {
-                "count": count,
-                "totalUsdc": v8_num((total_usdc * 1e6).round() / 1e6),
-                "avgPerPayment": v8_num((avg * 1e6).round() / 1e6),
-            },
-            "onchainProofUrl": seller_explorer,
-            "payments": payments,
-            "note": "Each receipt represents a real USDC nanopayment settled on Arc. Agent names are resolved from on-chain wallet addresses.",
-            "updatedAt": chrono::Utc::now().to_rfc3339(),
-        }),
-    )
+    json!({
+        "seller": seller,
+        "sellerExplorerUrl": seller_explorer,
+        "summary": {
+            "count": count,
+            "totalUsdc": v8_num((total_usdc * 1e6).round() / 1e6),
+            "avgPerPayment": v8_num((avg * 1e6).round() / 1e6),
+        },
+        "onchainProofUrl": seller_explorer,
+        "payments": payments,
+        "note": "Each receipt represents a real USDC nanopayment settled on Arc. Agent names are resolved from on-chain wallet addresses.",
+        "updatedAt": chrono::Utc::now().to_rfc3339(),
+    })
 }
 
 async fn x402_signals_list(Extension(state): Extension<Arc<AppState>>) -> Response {
@@ -1153,77 +1162,81 @@ async fn x402_signal_claim_poll(
 }
 
 async fn agents_duels(Extension(state): Extension<Arc<AppState>>) -> Response {
-    let addr = std::env::var("AGENT_DUEL_ADDRESS")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-    let Some(duel_addr) = addr else {
-        return json_response(
-            StatusCode::OK,
-            &json!({ "enabled": false, "address": null, "stats": null, "duels": [] }),
-        );
-    };
+    let st = Arc::clone(&state);
+    let wire = state
+        .valkey
+        .get_or_swr_wire("v1:agents:duels", 30, 300, move || async move {
+            let addr = std::env::var("AGENT_DUEL_ADDRESS")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let Some(duel_addr) = addr else {
+                return json!({ "enabled": false, "address": null, "stats": null, "duels": [] });
+            };
 
-    let stake_usdc = std::env::var("AGENT_DUEL_STAKE_USDC")
-        .ok()
-        .and_then(|s| s.parse::<f64>().ok())
-        .filter(|v| *v >= 0.01)
-        .unwrap_or(0.1);
-    let enabled = std::env::var("AGENT_DUEL_ENABLED")
-        .unwrap_or_default()
-        .trim()
-        .eq_ignore_ascii_case("true");
+            let stake_usdc = std::env::var("AGENT_DUEL_STAKE_USDC")
+                .ok()
+                .and_then(|s| s.parse::<f64>().ok())
+                .filter(|v| *v >= 0.01)
+                .unwrap_or(0.1);
+            let enabled = std::env::var("AGENT_DUEL_ENABLED")
+                .unwrap_or_default()
+                .trim()
+                .eq_ignore_ascii_case("true");
 
-    let d1 = arc::IAgentDuel::duelCountCall {}.abi_encode();
-    let d2 = arc::IAgentDuel::totalDueledUsdcCall {}.abi_encode();
-    let d3 = arc::IAgentDuel::totalPaidUsdcCall {}.abi_encode();
-    let d4 = arc::IAgentDuel::lockedUsdcCall {}.abi_encode();
-    let d5 = arc::IAgentDuel::duelsSettledCall {}.abi_encode();
-    let c1 = arc::eth_call_failover(&state, &duel_addr, &d1);
-    let c2 = arc::eth_call_failover(&state, &duel_addr, &d2);
-    let c3 = arc::eth_call_failover(&state, &duel_addr, &d3);
-    let c4 = arc::eth_call_failover(&state, &duel_addr, &d4);
-    let c5 = arc::eth_call_failover(&state, &duel_addr, &d5);
-    let (r1, r2, r3, r4, r5) = tokio::join!(c1, c2, c3, c4, c5);
+            let d1 = arc::IAgentDuel::duelCountCall {}.abi_encode();
+            let d2 = arc::IAgentDuel::totalDueledUsdcCall {}.abi_encode();
+            let d3 = arc::IAgentDuel::totalPaidUsdcCall {}.abi_encode();
+            let d4 = arc::IAgentDuel::lockedUsdcCall {}.abi_encode();
+            let d5 = arc::IAgentDuel::duelsSettledCall {}.abi_encode();
+            let c1 = arc::eth_call_failover(&st, &duel_addr, &d1);
+            let c2 = arc::eth_call_failover(&st, &duel_addr, &d2);
+            let c3 = arc::eth_call_failover(&st, &duel_addr, &d3);
+            let c4 = arc::eth_call_failover(&st, &duel_addr, &d4);
+            let c5 = arc::eth_call_failover(&st, &duel_addr, &d5);
+            let (r1, r2, r3, r4, r5) = tokio::join!(c1, c2, c3, c4, c5);
 
-    let decode_u = |r: Result<alloy::primitives::Bytes, String>| -> u128 {
-        r.ok()
-            .and_then(|b| {
-                if b.len() >= 32 {
-                    Some(alloy::primitives::U256::from_be_slice(&b[b.len() - 32..]).to::<u128>())
-                } else {
-                    None
-                }
+            let decode_u = |r: Result<alloy::primitives::Bytes, String>| -> u128 {
+                r.ok()
+                    .and_then(|b| {
+                        if b.len() >= 32 {
+                            Some(
+                                alloy::primitives::U256::from_be_slice(&b[b.len() - 32..])
+                                    .to::<u128>(),
+                            )
+                        } else {
+                            None
+                        }
+                    })
+                    .unwrap_or(0)
+            };
+
+            let count = decode_u(r1);
+            let dueled = (decode_u(r2) as f64) / 1e6;
+            let paid = (decode_u(r3) as f64) / 1e6;
+            let locked = (decode_u(r4) as f64) / 1e6;
+            let settled = decode_u(r5);
+
+            json!({
+                "enabled": enabled,
+                "address": duel_addr,
+                "explorer": format!("https://testnet.arcscan.app/address/{duel_addr}"),
+                "stakeUsdc": stake_usdc,
+                "stats": {
+                    "totalDuels": count,
+                    "dueledUsdc": dueled,
+                    "paidUsdc": paid,
+                    "lockedUsdc": locked,
+                    "duelsSettled": settled,
+                    "activeDuels": 0,
+                },
+                "duels": [],
+                "recentSettled": [],
+                "leaderboard": [],
             })
-            .unwrap_or(0)
-    };
-
-    let count = decode_u(r1);
-    let dueled = (decode_u(r2) as f64) / 1e6;
-    let paid = (decode_u(r3) as f64) / 1e6;
-    let locked = (decode_u(r4) as f64) / 1e6;
-    let settled = decode_u(r5);
-
-    json_response(
-        StatusCode::OK,
-        &json!({
-            "enabled": enabled,
-            "address": duel_addr,
-            "explorer": format!("https://testnet.arcscan.app/address/{duel_addr}"),
-            "stakeUsdc": stake_usdc,
-            "stats": {
-                "totalDuels": count,
-                "dueledUsdc": dueled,
-                "paidUsdc": paid,
-                "lockedUsdc": locked,
-                "duelsSettled": settled,
-                "activeDuels": 0,
-            },
-            "duels": [],
-            "recentSettled": [],
-            "leaderboard": [],
-        }),
-    )
+        })
+        .await;
+    json_response_wire(StatusCode::OK, &wire)
 }
 
 /// Shared research + LLM synthesis helper used by `/api/lepton/*` & `/api/x402/research`.

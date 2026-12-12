@@ -310,7 +310,7 @@ async fn cmd_cleanup_markets(state: &Arc<AppState>, execute: bool) -> i32 {
     }
 
     if execute {
-        state.valkey.del_prefix("v1:markets:").await;
+        state.valkey.mark_stale_prefix("v1:markets:");
     }
 
     println!(

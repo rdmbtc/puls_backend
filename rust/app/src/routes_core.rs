@@ -13,7 +13,8 @@ use uuid::Uuid;
 
 use crate::auth::{self, AuthenticatedUser};
 use crate::express_helpers::{
-    RequestId, check_route_limiter, json_response, json_response_with_cache, text_response, v8_num,
+    RequestId, check_route_limiter, json_response, json_response_wire, json_response_with_cache,
+    text_response, v8_num,
 };
 use crate::state::{AppState, epoch_ms};
 
@@ -961,15 +962,22 @@ pub(crate) const SWARM_ROSTER: &[SwarmAgentSpec] = &[
 
 async fn agents_roster(Extension(state): Extension<Arc<AppState>>) -> Response {
     const ROSTER_CACHE_KEY: &str = "v1:agents:roster";
-    if let Some(cached) = state.valkey.get_json(ROSTER_CACHE_KEY).await {
-        return json_response(StatusCode::OK, &cached);
-    }
+    let st = Arc::clone(&state);
+    let wire = state
+        .valkey
+        .get_or_swr_wire(ROSTER_CACHE_KEY, 30, 300, move || async move {
+            compute_agents_roster(&st).await
+        })
+        .await;
+    json_response_wire(StatusCode::OK, &wire)
+}
 
-    let all_walrus_proofs = Arc::new(crate::routes_agent::fetch_recent_walrus_proofs_list(&state).await);
+pub(crate) async fn compute_agents_roster(state: &Arc<AppState>) -> Value {
+    let all_walrus_proofs = Arc::new(crate::routes_agent::fetch_recent_walrus_proofs_list(state).await);
 
     let mut agent_set = tokio::task::JoinSet::new();
     for (idx, cfg) in SWARM_ROSTER.iter().enumerate() {
-        let st = Arc::clone(&state);
+        let st = Arc::clone(state);
         let proofs_ref = Arc::clone(&all_walrus_proofs);
         agent_set.spawn(async move {
             let user_id = format!("agent_swarm_{}", cfg.key);
@@ -1136,9 +1144,7 @@ async fn agents_roster(Extension(state): Extension<Arc<AppState>>) -> Response {
     let agents: Vec<Value> = ordered.into_iter().map(|(_, v)| v).collect();
 
     let count = agents.len();
-    let body = json!({ "enabled": true, "count": count, "agents": agents });
-    state.valkey.set_json(ROSTER_CACHE_KEY, &body, 20).await;
-    json_response(StatusCode::OK, &body)
+    json!({ "enabled": true, "count": count, "agents": agents })
 }
 
 async fn agents_swarm_redirect() -> Response {
@@ -1146,6 +1152,17 @@ async fn agents_swarm_redirect() -> Response {
 }
 
 async fn agents_bonds(Extension(state): Extension<Arc<AppState>>) -> Response {
+    let st = Arc::clone(&state);
+    let wire = state
+        .valkey
+        .get_or_swr_wire("v1:agents:bonds", 30, 300, move || async move {
+            compute_agents_bonds(&st).await
+        })
+        .await;
+    json_response_wire(StatusCode::OK, &wire)
+}
+
+async fn compute_agents_bonds(state: &AppState) -> Value {
     let addr = std::env::var("AGENT_BOND_ADDRESS")
         .ok()
         .map(|s| s.trim().to_string())
@@ -1192,20 +1209,17 @@ async fn agents_bonds(Extension(state): Extension<Arc<AppState>>) -> Response {
         }
     }
 
-    json_response(
-        StatusCode::OK,
-        &json!({
-            "enabled": enabled && addr.is_some(),
-            "address": addr,
-            "stats": {
-                "active": active_cnt,
-                "returned": returned_cnt,
-                "slashed": slashed_cnt,
-                "totalBondedUsdc": v8_num((total_usdc * 10_000.0).round() / 10_000.0),
-            },
-            "bonds": bonds,
-        }),
-    )
+    json!({
+        "enabled": enabled && addr.is_some(),
+        "address": addr,
+        "stats": {
+            "active": active_cnt,
+            "returned": returned_cnt,
+            "slashed": slashed_cnt,
+            "totalBondedUsdc": v8_num((total_usdc * 10_000.0).round() / 10_000.0),
+        },
+        "bonds": bonds,
+    })
 }
 
 async fn auth_session(Extension(state): Extension<Arc<AppState>>, headers: HeaderMap) -> Response {
@@ -1223,13 +1237,27 @@ async fn auth_session(Extension(state): Extension<Arc<AppState>>, headers: Heade
         }
     }
     let Some(raw) = raw_session else {
-        return json_response(StatusCode::NOT_FOUND, &json!({ "error": "no_session" }));
+        return json_response_with_cache(
+            StatusCode::OK,
+            &json!({ "authenticated": false, "userId": null, "token": null }),
+            "no-store",
+        );
     };
 
     let clear_cookie =
         "puls_session=; Domain=.pulsmarket.tech; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0";
-    let make_err = |st: StatusCode, msg: &str| {
-        let mut resp = json_response(st, &json!({ "error": msg }));
+    let make_cleared = |reason: &str| {
+        let mut resp = json_response_with_cache(
+            StatusCode::OK,
+            &json!({
+                "authenticated": false,
+                "userId": null,
+                "token": null,
+                "cleared": true,
+                "reason": reason,
+            }),
+            "no-store",
+        );
         resp.headers_mut().insert(
             header::SET_COOKIE,
             axum::http::HeaderValue::from_static(clear_cookie),
@@ -1238,13 +1266,13 @@ async fn auth_session(Extension(state): Extension<Arc<AppState>>, headers: Heade
     };
 
     let Some((user_id, token)) = raw.split_once('|') else {
-        return make_err(StatusCode::UNAUTHORIZED, "invalid_session");
+        return make_cleared("invalid_session");
     };
     let Some(claims) = auth::verify_puls_direct_token(token) else {
-        return make_err(StatusCode::UNAUTHORIZED, "invalid_session");
+        return make_cleared("invalid_session");
     };
     if claims.get("sub").and_then(Value::as_str) != Some(user_id) {
-        return make_err(StatusCode::UNAUTHORIZED, "invalid_session");
+        return make_cleared("invalid_session");
     }
 
     if let Some(pool) = state.pg.as_ref() {
@@ -1258,14 +1286,15 @@ async fn auth_session(Extension(state): Extension<Arc<AppState>>, headers: Heade
         .flatten()
         .is_some();
         if !exists {
-            return make_err(StatusCode::UNAUTHORIZED, "user_not_found");
+            return make_cleared("user_not_found");
         }
     }
 
     let email = claims.get("email").and_then(Value::as_str).unwrap_or("");
-    let mut resp = json_response(
+    let mut resp = json_response_with_cache(
         StatusCode::OK,
-        &json!({ "userId": user_id, "token": token, "email": email }),
+        &json!({ "authenticated": true, "userId": user_id, "token": token, "email": email }),
+        "no-store",
     );
     resp.headers_mut().insert(
         header::SET_COOKIE,
@@ -1298,7 +1327,7 @@ async fn auth_refresh(
             &json!({ "error": "Missing token" }),
         );
     };
-    let Some(payload) = auth::verify_puls_direct_token(&token) else {
+    let Some(payload) = auth::verify_puls_direct_token_with_grace(&token, 14 * 24 * 3600) else {
         return json_response(
             StatusCode::UNAUTHORIZED,
             &json!({ "error": "Invalid token signature" }),
@@ -1323,7 +1352,10 @@ async fn auth_refresh(
         }
     }
 
-    match auth::sign_puls_direct_token(&payload) {
+    // Re-issue with a fresh 30-day window. Signing the incoming claims verbatim
+    // would preserve a past `exp` and leave the caller permanently 401.
+    let fresh_payload = auth::freshen_direct_payload(&payload, 30 * 24 * 3600);
+    match auth::sign_puls_direct_token(&fresh_payload) {
         Ok(fresh) => json_response(
             StatusCode::OK,
             &json!({ "ok": true, "userId": sub, "token": fresh }),

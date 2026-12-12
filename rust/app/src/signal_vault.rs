@@ -17,7 +17,8 @@ use crate::arc;
 use crate::auth;
 use crate::circle;
 use crate::express_helpers::{
-    attach_route_limiter_headers, extract_client_key, json_response, take_route_limiter, v8_num,
+    attach_route_limiter_headers, extract_client_key, json_response, json_response_wire,
+    take_route_limiter, v8_num,
 };
 use crate::morse::{PROOF_TYPE_AI_TRADE_RECEIPT, RecordProofInput};
 use crate::routes_agent;
@@ -205,7 +206,7 @@ pub fn build_sealed_vault(sig: &Value) -> SealedVaultArtifact {
 
 pub async fn get_cached_seal(state: &AppState, signal_id: &str) -> Option<Value> {
     let key = format!("{SEAL_CACHE_PREFIX}{signal_id}");
-    if let Some(hit) = state.valkey.get_json(&key).await {
+    if let Some(hit) = state.valkey.get_json_with_l1_ttl(&key, 3600).await {
         return Some(hit);
     }
     if let Some(pool) = state.pg.as_ref()
@@ -297,7 +298,7 @@ pub async fn ensure_signal_sealed(
             });
             let key = format!("{SEAL_CACHE_PREFIX}{}", artifact.signal_id);
             state.valkey.set_json(&key, &seal_meta, 2_592_000).await;
-            state.valkey.del(PUBLIC_SIGNALS_CACHE_KEY).await;
+            state.valkey.mark_stale(PUBLIC_SIGNALS_CACHE_KEY);
 
             if let Some(pool) = state.pg.as_ref()
                 && let Ok(body_str) = serde_json::to_string(&seal_meta)
@@ -371,16 +372,14 @@ pub async fn resolve_viewer_and_unlocks(
         return (None, unlocked);
     };
 
-    if let Some(Value::Array(arr)) = state
-        .valkey
-        .get_json(&format!("{UNLOCK_SET_CACHE_PREFIX}{uid}"))
-        .await
-    {
+    let unlock_ck = format!("{UNLOCK_SET_CACHE_PREFIX}{uid}");
+    if let Some(Value::Array(arr)) = state.valkey.get_json_with_l1_ttl(&unlock_ck, 30).await {
         for item in arr {
             if let Some(sid) = item.as_str() {
                 unlocked.insert(sid.to_string());
             }
         }
+        return (viewer_id, unlocked);
     }
 
     if let Some(pool) = state.pg.as_ref()
@@ -391,6 +390,8 @@ pub async fn resolve_viewer_and_unlocks(
         .fetch_all(pool)
         .await
     {
+        let arr: Vec<Value> = rows.iter().map(|s| Value::String(s.clone())).collect();
+        state.valkey.set_json(&unlock_ck, &Value::Array(arr), 30).await;
         for sid in rows {
             unlocked.insert(sid);
         }
@@ -647,18 +648,56 @@ pub async fn list_signals_handler(
         resolve_viewer_and_unlocks(&state, &headers, query_uid, guest_uid).await;
 
     let clean_creator_filter = creator_filter.map(str::trim).filter(|s| !s.is_empty());
-    let is_public_anon = viewer_id.is_none() && clean_creator_filter.is_none();
-    if is_public_anon
-        && let Some(cached) = state.valkey.get_json(PUBLIC_SIGNALS_CACHE_KEY).await
-    {
-        return json_response(StatusCode::OK, &cached);
+    let is_guest_or_anon = viewer_id
+        .as_deref()
+        .is_none_or(|v| v.starts_with("guest_"));
+    let can_use_public_cache =
+        clean_creator_filter.is_none() && unlocked_set.is_empty() && is_guest_or_anon;
+    if can_use_public_cache {
+        let st = Arc::clone(&state);
+        let wire = state
+            .valkey
+            .get_or_swr_wire_if(
+                PUBLIC_SIGNALS_CACHE_KEY,
+                25,
+                300,
+                |v| {
+                    v.get("signals")
+                        .and_then(Value::as_array)
+                        .is_some_and(|a| !a.is_empty())
+                },
+                move || async move { compute_public_signals(&st).await },
+            )
+            .await;
+        return json_response_wire(StatusCode::OK, &wire);
     }
 
+    let body = compute_signals_for_viewer(
+        &state,
+        viewer_id.as_deref(),
+        &unlocked_set,
+        clean_creator_filter,
+    )
+    .await;
+    json_response(StatusCode::OK, &body)
+}
+
+pub(crate) async fn compute_public_signals(state: &Arc<AppState>) -> Value {
+    let empty_set = HashSet::new();
+    compute_signals_for_viewer(state, None, &empty_set, None).await
+}
+
+async fn compute_signals_for_viewer(
+    state: &Arc<AppState>,
+    viewer_id: Option<&str>,
+    unlocked_set: &HashSet<String>,
+    clean_creator_filter: Option<&str>,
+) -> Value {
     let mut raw_signals: Vec<Value> = if let Some(pool) = state.pg.as_ref()
         && let Ok(rows) = sqlx::query(
             "SELECT * FROM creator_signals WHERE status = 'published' OR ($1 <> '' AND creator_user_id = $1) ORDER BY published_at DESC NULLS LAST, created_at DESC LIMIT 80",
         )
-        .bind(viewer_id.as_deref().unwrap_or(""))
+        .bind(viewer_id.unwrap_or(""))
         .fetch_all(pool)
         .await
     {
@@ -671,30 +710,55 @@ pub async fn list_signals_handler(
         raw_signals.retain(|s| jstr(s, "creator_user_id").as_deref() == Some(c));
     }
 
-    let records = load_creator_track_records(&state).await;
-    let mut formatted = Vec::with_capacity(raw_signals.len());
-    let mut unsealed_to_warm = Vec::new();
+    let records = load_creator_track_records(state).await;
 
-    for sig in raw_signals {
-        let Some(id) = jstr(&sig, "id") else {
+    // Fetch seal metadata concurrently instead of 80 sequential Valkey/PG round-trips.
+    let sem = Arc::new(tokio::sync::Semaphore::new(16));
+    let mut join_set = tokio::task::JoinSet::new();
+    for (idx, sig) in raw_signals.iter().enumerate() {
+        let Some(id) = jstr(sig, "id") else {
             continue;
         };
-        let (artifact, seal_meta) = ensure_signal_sealed(&state, &sig, false).await;
-        if seal_meta.is_none() && unsealed_to_warm.len() < 4 {
-            unsealed_to_warm.push(sig.clone());
-        }
-        let unlock_rec = if unlocked_set.contains(&id)
-            && let Some(ref vid) = viewer_id
-        {
-            get_unlock_receipt(&state, vid, &id).await
+        let st = Arc::clone(state);
+        let sig_c = sig.clone();
+        let sem_c = Arc::clone(&sem);
+        let unlock_vid = if unlocked_set.contains(&id) {
+            viewer_id.map(str::to_string)
         } else {
             None
         };
+        join_set.spawn(async move {
+            let _permit = sem_c.acquire_owned().await;
+            let (artifact, seal_meta) = ensure_signal_sealed(&st, &sig_c, false).await;
+            let unlock_rec = if let Some(vid) = unlock_vid {
+                get_unlock_receipt(&st, &vid, &id).await
+            } else {
+                None
+            };
+            (idx, sig_c, artifact, seal_meta, unlock_rec)
+        });
+    }
+
+    let mut resolved_items: Vec<(usize, Value, SealedVaultArtifact, Option<Value>, Option<Value>)> =
+        Vec::with_capacity(raw_signals.len());
+    while let Some(joined) = join_set.join_next().await {
+        if let Ok(item) = joined {
+            resolved_items.push(item);
+        }
+    }
+    resolved_items.sort_by_key(|(idx, _, _, _, _)| *idx);
+
+    let mut formatted = Vec::with_capacity(resolved_items.len());
+    let mut unsealed_to_warm = Vec::new();
+    for (_, sig, artifact, seal_meta, unlock_rec) in resolved_items {
+        if seal_meta.is_none() && unsealed_to_warm.len() < 4 {
+            unsealed_to_warm.push(sig.clone());
+        }
         let mut obj = format_signal_for_viewer(
-            &state,
+            state,
             &sig,
-            viewer_id.as_deref(),
-            &unlocked_set,
+            viewer_id,
+            unlocked_set,
             seal_meta,
             unlock_rec,
             &artifact,
@@ -708,8 +772,8 @@ pub async fn list_signals_handler(
         formatted.push(obj);
     }
 
-    if !unsealed_to_warm.is_empty() {
-        let st = Arc::clone(&state);
+    if !unsealed_to_warm.is_empty() && !crate::morse::is_in_cooldown() {
+        let st = Arc::clone(state);
         tokio::spawn(async move {
             for s in unsealed_to_warm {
                 let _ = ensure_signal_sealed(&st, &s, true).await;
@@ -717,16 +781,12 @@ pub async fn list_signals_handler(
         });
     }
 
-    let body = json!({
+    json!({
         "ok": true,
         "live": true,
         "walrusSealed": true,
         "signals": formatted,
-    });
-    if is_public_anon {
-        state.valkey.set_json(PUBLIC_SIGNALS_CACHE_KEY, &body, 15).await;
-    }
-    json_response(StatusCode::OK, &body)
+    })
 }
 
 async fn load_signal_by_id(state: &AppState, id: &str) -> Option<Value> {
@@ -978,8 +1038,9 @@ async fn record_unlock_and_walrus_receipt(
         .execute(pool)
         .await;
     }
-    state.valkey.del(PUBLIC_SIGNALS_CACHE_KEY).await;
-    state.valkey.del_prefix("v1:agents:pnl:").await;
+    state.valkey.del(&format!("{UNLOCK_SET_CACHE_PREFIX}{viewer_id}")).await;
+    state.valkey.mark_stale(PUBLIC_SIGNALS_CACHE_KEY);
+    state.valkey.mark_stale_prefix("v1:agents:pnl:");
 
     // 2) Record cryptographic Unlock Receipt on Walrus via Morse + anchor on Arc
     let receipt_payload = json!({

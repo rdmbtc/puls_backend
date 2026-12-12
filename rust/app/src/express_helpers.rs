@@ -32,13 +32,13 @@ pub fn v8_num(v: f64) -> Value {
         .unwrap_or(Value::Null)
 }
 
-fn compute_etag(bytes: &[u8]) -> String {
+pub(crate) fn compute_etag(bytes: &[u8]) -> String {
     let mut hasher = DefaultHasher::new();
     bytes.hash(&mut hasher);
     format!("W/\"{x:x}-{h:x}\"", x = bytes.len(), h = hasher.finish())
 }
 
-fn attach_common_headers(headers: &mut HeaderMap, etag_bytes: &[u8]) {
+fn attach_common_headers_with_etag(headers: &mut HeaderMap, etag: &str) {
     headers.insert(
         header::ACCESS_CONTROL_ALLOW_CREDENTIALS,
         HeaderValue::from_static("true"),
@@ -46,12 +46,30 @@ fn attach_common_headers(headers: &mut HeaderMap, etag_bytes: &[u8]) {
     headers.insert(
         header::ACCESS_CONTROL_EXPOSE_HEADERS,
         HeaderValue::from_static(
-            "PAYMENT-REQUIRED, ratelimit-limit, ratelimit-remaining, ratelimit-reset",
+            "PAYMENT-REQUIRED, ratelimit-limit, ratelimit-remaining, ratelimit-reset, ETag",
         ),
     );
-    if let Ok(ev) = HeaderValue::from_str(&compute_etag(etag_bytes)) {
+    if let Ok(ev) = HeaderValue::from_str(etag) {
         headers.insert(header::ETAG, ev);
     }
+}
+
+fn attach_common_headers(headers: &mut HeaderMap, etag_bytes: &[u8]) {
+    let etag = compute_etag(etag_bytes);
+    attach_common_headers_with_etag(headers, &etag);
+}
+
+/// Zero-copy JSON response using pre-serialized UTF-8 bytes and pre-computed ETag from L1 cache.
+pub fn json_response_wire(status: StatusCode, wire: &crate::cache::PreSerializedJson) -> Response {
+    let mut resp = Response::new(Body::from(wire.bytes.clone()));
+    *resp.status_mut() = status;
+    let h = resp.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json; charset=utf-8"),
+    );
+    attach_common_headers_with_etag(h, &wire.etag);
+    resp
 }
 
 pub fn json_response(status: StatusCode, body: &Value) -> Response {
@@ -105,25 +123,30 @@ struct CacheRule {
 fn public_cache_rules() -> &'static [CacheRule] {
     static RULES: OnceLock<Vec<CacheRule>> = OnceLock::new();
     RULES.get_or_init(|| {
-        let specs: [(&str, u64); 21] = [
+        let specs: [(&str, u64); 29] = [
             (r"^/sitemap\.xml$", 60),
             (
                 r"^/api/(blog|swap|tips|comments|support|referrals)/config/?$",
                 300,
             ),
             (r"^/api/x402/info/?$", 300),
+            (r"^/api/x402/payments/?$", 10),
             (r"^/api/og/market/", 300),
-            (r"^/api/markets/?$", 10),
+            (r"^/api/markets/?$", 15),
             (
                 r"^/api/market/(info|resolution-status|price-history)/?$",
-                12,
+                20,
             ),
             (r"^/api/market/insight/?$", 30),
             (r"^/api/trade/recent/?$", 5),
-            (r"^/api/stats/?$", 5),
+            (r"^/api/stats/?$", 10),
             (r"^/api/live/?$", 5),
             (r"^/api/economy/feed/?$", 15),
-            (r"^/api/agents/(roster|feed|bonds|house)/?$", 15),
+            (r"^/api/agents/(roster|feed|bonds|house|pnl|duels|reputation)/?$", 15),
+            (r"^/api/agents/bonds/report/?$", 30),
+            (r"^/api/invest/agents/?$", 20),
+            (r"^/api/walrus/memory-eval/stats/?$", 15),
+            (r"^/api/streams/(config|live|history|stats/summary)/?$", 15),
             (r"^/api/signals/?$", 15),
             (r"^/api/proofs/(recent|[0-9]+)/?$", 15),
             (r"^/api/oracle/", 15),
@@ -133,6 +156,9 @@ fn public_cache_rules() -> &'static [CacheRule] {
             (r"^/api/profile/[^/]+/?$", 30),
             (r"^/api/blog/?$", 30),
             (r"^/api/blog/[^/]+/?$", 30),
+            (r"^/api/gateway/chains/?$", 300),
+            (r"^/api/lepton/info/?$", 300),
+            (r"^/api/walrus/blob/", 86400),
         ];
         specs
             .into_iter()
@@ -209,6 +235,17 @@ pub async fn express_global_middleware(
     let path = req.uri().path().to_string();
     let method = req.method().clone();
     let is_api_health = path == "/api/health";
+
+    let if_none_match = if method == Method::GET {
+        req.headers()
+            .get(header::IF_NONE_MATCH)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    } else {
+        None
+    };
 
     let origin = req
         .headers()
@@ -337,6 +374,23 @@ pub async fn express_global_middleware(
             ),
         }
     };
+
+    if method == Method::GET
+        && resp.status() == StatusCode::OK
+        && let Some(ref inm) = if_none_match
+        && let Some(etag) = resp.headers().get(header::ETAG).and_then(|v| v.to_str().ok())
+    {
+        let matched = inm == "*"
+            || inm
+                .split(',')
+                .any(|tag| tag.trim().trim_start_matches("W/") == etag.trim_start_matches("W/"));
+        if matched {
+            *resp.status_mut() = StatusCode::NOT_MODIFIED;
+            *resp.body_mut() = Body::empty();
+            resp.headers_mut().remove(header::CONTENT_LENGTH);
+            resp.headers_mut().remove(header::CONTENT_TYPE);
+        }
+    }
 
     let h = resp.headers_mut();
     apply_cors_headers(

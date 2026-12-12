@@ -1,4 +1,5 @@
 mod arc;
+mod arc_pari;
 mod auth;
 mod cache;
 mod circle;
@@ -14,6 +15,7 @@ mod routes_social;
 mod routes_trade;
 mod signal_vault;
 mod state;
+mod tools_api;
 mod sui_faucet;
 mod units;
 mod walrus_memory;
@@ -68,6 +70,8 @@ async fn main() {
         .merge(routes_trade::router())
         .merge(routes_social::router())
         .merge(routes_agent::router())
+        .merge(tools_api::router())
+        .merge(arc_pari::router())
         .merge(realtime::router())
         .fallback(express_helpers::json_404)
         .layer(CompressionLayer::new())

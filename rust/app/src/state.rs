@@ -359,7 +359,7 @@ impl AppState {
             http,
             event_tx,
             limiters: RateLimiters::from_env(),
-            market_info_cache: TtlCache::new(Duration::from_secs(15), 2000),
+            market_info_cache: TtlCache::new(Duration::from_secs(120), 2000),
             allowance_cache: TtlCache::new(Duration::from_secs(20), 2000),
             balance_cache: TtlCache::new(Duration::from_secs(10), 500),
             rpc_cache: TtlCache::new(Duration::from_secs(15), 500),

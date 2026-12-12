@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::arc;
 use crate::auth;
 use crate::circle;
-use crate::express_helpers::{check_route_limiter, json_response, v8_num};
+use crate::express_helpers::{check_route_limiter, json_response, json_response_wire, v8_num};
 use crate::state::{AppState, events};
 use crate::x402::{ARC_NETWORK, resolve_agent_display_name, swarm_quick_forecast, x402_paywall};
 
@@ -197,6 +197,31 @@ async fn blog_list(
     Query(q): Query<BlogQuery>,
 ) -> Response {
     let limit = q.limit.unwrap_or(30).clamp(1, 100);
+    let tag_key = q.tag.as_deref().unwrap_or("").trim().to_string();
+    let author_key = q.author.as_deref().unwrap_or("").trim().to_string();
+    let ck = format!("v1:blog:list:{limit}:{tag_key}:{author_key}");
+    let st = Arc::clone(&state);
+    let wire = state
+        .valkey
+        .get_or_swr_wire(&ck, 30, 300, move || async move {
+            compute_blog_list(
+                &st,
+                limit,
+                (!tag_key.is_empty()).then_some(tag_key.as_str()),
+                (!author_key.is_empty()).then_some(author_key.as_str()),
+            )
+            .await
+        })
+        .await;
+    json_response_wire(StatusCode::OK, &wire)
+}
+
+pub(crate) async fn compute_blog_list(
+    state: &AppState,
+    limit: i64,
+    tag: Option<&str>,
+    author: Option<&str>,
+) -> Value {
     let mut posts = Vec::new();
     if let Some(pool) = state.pg.as_ref()
         && let Ok(rows) = sqlx::query(
@@ -208,16 +233,16 @@ async fn blog_list(
     {
         for r in rows {
             let p = crate::db::pg_row_to_json(&r);
-            if let Some(ref tag) = q.tag
+            if let Some(tag_f) = tag
                 && !p
                     .get("tags")
                     .and_then(Value::as_array)
-                    .is_some_and(|arr| arr.iter().any(|t| t.as_str() == Some(tag.as_str())))
+                    .is_some_and(|arr| arr.iter().any(|t| t.as_str() == Some(tag_f)))
             {
                 continue;
             }
-            if let Some(ref auth_f) = q.author
-                && jstr(&p, "author_user_id").as_deref() != Some(auth_f.as_str())
+            if let Some(auth_f) = author
+                && jstr(&p, "author_user_id").as_deref() != Some(auth_f)
             {
                 continue;
             }
@@ -228,10 +253,7 @@ async fn blog_list(
         .unwrap_or_else(|_| "true".into())
         .trim()
         .eq_ignore_ascii_case("false");
-    json_response(
-        StatusCode::OK,
-        &json!({ "ok": true, "live": live, "posts": posts }),
-    )
+    json!({ "ok": true, "live": live, "posts": posts })
 }
 
 async fn blog_get_one(
@@ -1174,7 +1196,7 @@ async fn signals_create(
     .await
     {
         Ok(row) => {
-            state.valkey.del("v1:signals:public").await;
+            state.valkey.mark_stale("v1:signals:public");
             json_response(StatusCode::CREATED, &json!({ "signal": crate::db::pg_row_to_json(&row) }))
         }
         Err(e) => json_response(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": e.to_string() })),
@@ -1245,8 +1267,8 @@ async fn signals_publish(
             let s = crate::db::pg_row_to_json(&row);
             let (_, seal_meta) = crate::signal_vault::ensure_signal_sealed(&state, &s, true).await;
             state.emit_event(events::SIGNAL_PUBLISHED, s.clone());
-            state.valkey.del("v1:signals:public").await;
-            state.valkey.del_prefix("v1:agents:pnl:").await;
+            state.valkey.mark_stale("v1:signals:public");
+            state.valkey.mark_stale_prefix("v1:agents:pnl:");
             json_response(
                 StatusCode::OK,
                 &json!({ "ok": true, "attested": seal_meta.is_some(), "walrusSeal": seal_meta, "signal": s }),
@@ -1612,15 +1634,24 @@ async fn points_leaderboard(
             Ok(d) => d,
             Err(resp) => return resp,
         };
-    let mut rows_out = Vec::new();
-    if let Some(pool) = state.pg.as_ref()
-        && let Ok(rows) = sqlx::query("SELECT user_id, total_points, level, streak_days FROM user_points ORDER BY total_points DESC LIMIT 50")
-            .fetch_all(pool)
-            .await
-    {
-        rows_out = rows.iter().map(crate::db::pg_row_to_json).collect();
-    }
-    let mut resp = json_response(StatusCode::OK, &Value::Array(rows_out));
+    let st = Arc::clone(&state);
+    let wire = state
+        .valkey
+        .get_or_swr_wire("v1:points:leaderboard", 30, 300, move || async move {
+            let mut rows_out = Vec::new();
+            if let Some(pool) = st.pg.as_ref()
+                && let Ok(rows) = sqlx::query(
+                    "SELECT user_id, total_points, level, streak_days FROM user_points ORDER BY total_points DESC LIMIT 50",
+                )
+                .fetch_all(pool)
+                .await
+            {
+                rows_out = rows.iter().map(crate::db::pg_row_to_json).collect();
+            }
+            Value::Array(rows_out)
+        })
+        .await;
+    let mut resp = json_response_wire(StatusCode::OK, &wire);
     crate::express_helpers::attach_route_limiter_headers(&mut resp, &general_decision);
     resp
 }
@@ -1915,7 +1946,19 @@ async fn agents_feed(
     Query(q): Query<AgentsFeedQuery>,
 ) -> Response {
     let limit = q.limit.unwrap_or(40).clamp(5, 60) as i64;
-    let walrus_proofs = crate::routes_agent::fetch_recent_walrus_proofs_list(&state).await;
+    let ck = format!("v1:agents:feed:{limit}");
+    let st = Arc::clone(&state);
+    let wire = state
+        .valkey
+        .get_or_swr_wire(&ck, 15, 300, move || async move {
+            compute_agents_feed(&st, limit).await
+        })
+        .await;
+    json_response_wire(StatusCode::OK, &wire)
+}
+
+pub(crate) async fn compute_agents_feed(state: &AppState, limit: i64) -> Value {
+    let walrus_proofs = crate::routes_agent::fetch_recent_walrus_proofs_list(state).await;
     let mut events_out = Vec::new();
     if let Some(pool) = state.pg.as_ref()
         && let Ok(rows) = sqlx::query_as::<_, (String, String, chrono::DateTime<chrono::Utc>)>(
@@ -1980,48 +2023,49 @@ async fn agents_feed(
         .trim()
         .eq_ignore_ascii_case("false");
     let count = events_out.len();
-    json_response(
-        StatusCode::OK,
-        &json!({
-            "enabled": enabled,
-            "count": count,
-            "events": events_out,
-            "updatedAt": chrono::Utc::now().to_rfc3339(),
-        }),
-    )
+    json!({
+        "enabled": enabled,
+        "count": count,
+        "events": events_out,
+        "updatedAt": chrono::Utc::now().to_rfc3339(),
+    })
 }
 
 async fn agents_house(Extension(state): Extension<Arc<AppState>>) -> Response {
-    let mut decisions = Vec::new();
-    if let Some(pool) = state.pg.as_ref()
-        && let Ok(rows) = sqlx::query(
-            "SELECT body, created_at FROM notifications WHERE user_id = 'agent_house_pulse' AND type = 'agent_decision' ORDER BY created_at DESC LIMIT 25",
-        )
-        .fetch_all(pool)
-        .await
-    {
-        for r in rows {
-            let obj = crate::db::pg_row_to_json(&r);
-            let raw = obj
-                .get("message")
-                .or_else(|| obj.get("body"))
-                .and_then(Value::as_str);
-            if let Some(s) = raw
-                && let Ok(mut parsed) = serde_json::from_str::<Value>(s)
+    let st = Arc::clone(&state);
+    let wire = state
+        .valkey
+        .get_or_swr_wire("v1:agents:house", 15, 300, move || async move {
+            let mut decisions = Vec::new();
+            if let Some(pool) = st.pg.as_ref()
+                && let Ok(rows) = sqlx::query(
+                    "SELECT body, created_at FROM notifications WHERE user_id = 'agent_house_pulse' AND type = 'agent_decision' ORDER BY created_at DESC LIMIT 25",
+                )
+                .fetch_all(pool)
+                .await
             {
-                if let Some(m) = parsed.as_object_mut()
-                    && let Some(at) = obj.get("created_at")
-                {
-                    m.insert("at".into(), at.clone());
+                for r in rows {
+                    let obj = crate::db::pg_row_to_json(&r);
+                    let raw = obj
+                        .get("message")
+                        .or_else(|| obj.get("body"))
+                        .and_then(Value::as_str);
+                    if let Some(s) = raw
+                        && let Ok(mut parsed) = serde_json::from_str::<Value>(s)
+                    {
+                        if let Some(m) = parsed.as_object_mut()
+                            && let Some(at) = obj.get("created_at")
+                        {
+                            m.insert("at".into(), at.clone());
+                        }
+                        decisions.push(parsed);
+                    }
                 }
-                decisions.push(parsed);
             }
-        }
-    }
-    json_response(
-        StatusCode::OK,
-        &json!({ "agent": Value::Null, "sage": Value::Null, "decisions": decisions }),
-    )
+            json!({ "agent": Value::Null, "sage": Value::Null, "decisions": decisions })
+        })
+        .await;
+    json_response_wire(StatusCode::OK, &wire)
 }
 
 async fn agents_pnl(
@@ -2039,10 +2083,18 @@ async fn agents_pnl(
     };
 
     let cache_key = format!("v1:agents:pnl:{rail}");
-    if let Some(cached) = state.valkey.get_json(&cache_key).await {
-        return json_response(StatusCode::OK, &cached);
-    }
+    let st = Arc::clone(&state);
+    let rail_c = rail.clone();
+    let wire = state
+        .valkey
+        .get_or_swr_wire(&cache_key, 30, 300, move || async move {
+            compute_agents_pnl(&st, &rail_c).await
+        })
+        .await;
+    json_response_wire(StatusCode::OK, &wire)
+}
 
+pub(crate) async fn compute_agents_pnl(state: &AppState, rail: &str) -> Value {
     let mut agents: Vec<Value> = Vec::new();
     if let Some(pool) = state.pg.as_ref()
         && let Ok(rows) = sqlx::query_as::<_, (String, f64, i64)>(
@@ -2076,7 +2128,7 @@ async fn agents_pnl(
         .filter_map(|a| a.get("costs").and_then(Value::as_f64))
         .sum();
     let round6 = |v: f64| (v * 1_000_000.0).round() / 1_000_000.0;
-    let body = json!({
+    json!({
         "ok": true,
         "rail": rail,
         "agents": agents,
@@ -2089,9 +2141,7 @@ async fn agents_pnl(
             "totalNet": v8_num(round6(total_rev - total_costs)),
         },
         "note": "Every line item is verifiable on-chain. Bond slashes and returns settle via AgentBond; payments settle via x402/Gateway or direct SCA transfer; settlement payouts are computed from the on-chain share ledger — all on Arc. ?rail=agent-wallet|sca filters by payment rail; extUnlock* counts external (no-account) signal buys, already included in revenue.",
-    });
-    state.valkey.set_json(&cache_key, &body, 45).await;
-    json_response(StatusCode::OK, &body)
+    })
 }
 
 async fn agents_reputation(Extension(state): Extension<Arc<AppState>>) -> Response {

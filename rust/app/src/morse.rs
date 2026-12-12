@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
 use tokio::time::timeout;
 use tracing::warn;
 use uuid::Uuid;
@@ -102,7 +102,7 @@ pub fn parse_morse_stdout(raw_stdout: &str) -> Result<MorseOutput, String> {
             .walrus_view_url
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| {
-                format!("https://aggregator.walrus-testnet.walrus.space/v1/blobs/{walrus_blob_id}")
+                format!("{}/{walrus_blob_id}", aggregator_base())
             });
         return Ok(MorseOutput {
             entry_id,
@@ -156,7 +156,7 @@ pub fn parse_morse_stdout(raw_stdout: &str) -> Result<MorseOutput, String> {
         (Some(eid), Some(bid)) => {
             if walrus_view_url.is_none() {
                 walrus_view_url = Some(format!(
-                    "https://aggregator.walrus-testnet.walrus.space/v1/blobs/{bid}"
+                    "{}/{bid}", aggregator_base()
                 ));
             }
             Ok(MorseOutput {
@@ -177,6 +177,25 @@ pub trait MorseRunner: Send + Sync {
         args: Vec<String>,
         timeout_dur: Duration,
     ) -> Result<String, String>;
+}
+
+/// Базовый URL агрегатора Walrus под текущую сеть.
+///
+/// Явный `WALRUS_AGGREGATOR_BASE` перекрывает всё; иначе выбирается по `MORSE_NETWORK`,
+/// чтобы переключение сети не требовало пересборки.
+pub fn aggregator_base() -> String {
+    if let Ok(v) = std::env::var("WALRUS_AGGREGATOR_BASE") {
+        let t = v.trim().trim_end_matches('/').to_string();
+        if !t.is_empty() {
+            return t;
+        }
+    }
+    let net = std::env::var("MORSE_NETWORK").unwrap_or_else(|_| "testnet".to_string());
+    if net.trim().eq_ignore_ascii_case("mainnet") {
+        "https://aggregator.walrus-mainnet.walrus.space/v1/blobs".to_string()
+    } else {
+        "https://aggregator.walrus-testnet.walrus.space/v1/blobs".to_string()
+    }
 }
 
 pub struct CliMorseRunner;
@@ -219,6 +238,23 @@ fn build_morse_command(args: &[String]) -> tokio::process::Command {
     }
 }
 
+static MORSE_COOLDOWN_UNTIL_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn is_in_cooldown() -> bool {
+    MORSE_COOLDOWN_UNTIL_MS.load(Ordering::Relaxed) > now_epoch_ms()
+}
+
+pub fn clear_cooldown() {
+    MORSE_COOLDOWN_UNTIL_MS.store(0, Ordering::Relaxed);
+}
+
+fn now_epoch_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 #[async_trait]
 impl MorseRunner for CliMorseRunner {
     async fn run_entry_add(
@@ -226,7 +262,17 @@ impl MorseRunner for CliMorseRunner {
         args: Vec<String>,
         timeout_dur: Duration,
     ) -> Result<String, String> {
-        let fut = build_morse_command(&args).output();
+        let now = now_epoch_ms();
+        let until = MORSE_COOLDOWN_UNTIL_MS.load(Ordering::Relaxed);
+        if until > now {
+            return Err(
+                "Morse CLI paused (insufficient WAL/SUI balance cooldown active)".to_string(),
+            );
+        }
+
+        let mut command = build_morse_command(&args);
+        command.kill_on_drop(true);
+        let fut = command.output();
         let output = timeout(timeout_dur, fut)
             .await
             .map_err(|_| "Morse CLI timed out".to_string())?
@@ -240,6 +286,16 @@ impl MorseRunner for CliMorseRunner {
             } else {
                 stderr
             };
+            if err_out.contains("Insufficient balance") {
+                // Pause spawning Node.js morse-cli for 10 minutes until wallet is topped up.
+                MORSE_COOLDOWN_UNTIL_MS.store(now + 600_000, Ordering::Relaxed);
+                warn!("[morse] Insufficient WAL/SUI balance — pausing Morse CLI uploads for 10m and triggering auto-faucet");
+                let http = http_reqwest::Client::builder()
+                    .timeout(Duration::from_secs(30))
+                    .build()
+                    .unwrap_or_else(|_| http_reqwest::Client::new());
+                crate::sui_faucet::trigger_topup_now(http);
+            }
             return Err(format!(
                 "Morse CLI exited with {}: {}",
                 output.status,
@@ -260,7 +316,7 @@ impl Drop for TempFileGuard {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecordProofInput {
     pub market_id: u64,
     pub slug: String,
@@ -285,9 +341,41 @@ pub struct RecordProofResult {
     pub anchor: Option<AnchorReceipt>,
 }
 
-struct QueuedJob {
+#[derive(Clone, Serialize, Deserialize)]
+struct ProofJournal {
     input: RecordProofInput,
-    tx: oneshot::Sender<Result<RecordProofResult, String>>,
+    // A process interruption after submission is ambiguous: never automatically replay it.
+    state: String,
+    result: Option<RecordProofResult>,
+    error: Option<String>,
+}
+
+struct QueuedJob {
+    journal: ProofJournal,
+    path: PathBuf,
+    tx: tokio::sync::watch::Sender<Option<Result<RecordProofResult, String>>>,
+}
+
+type ProofWaiters = Arc<tokio::sync::Mutex<std::collections::HashMap<String,
+    tokio::sync::watch::Receiver<Option<Result<RecordProofResult, String>>>>>>;
+
+async fn save_journal(path: &Path, journal: &ProofJournal) -> Result<(), String> {
+    use tokio::io::AsyncWriteExt;
+    let bytes = serde_json::to_vec(journal).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("new");
+    let mut file = tokio::fs::File::create(&tmp).await.map_err(|e| e.to_string())?;
+    file.write_all(&bytes).await.map_err(|e| e.to_string())?;
+    file.sync_all().await.map_err(|e| e.to_string())?;
+    tokio::fs::rename(&tmp, path).await.map_err(|e| e.to_string())?;
+    // Directory fsync makes renames durable on Unix; Windows does not allow
+    // opening directories as ordinary files. The journal file is flushed above.
+    #[cfg(unix)]
+    {
+        let dir = tokio::fs::File::open(path.parent().ok_or("journal has no parent")?).await
+            .map_err(|e| e.to_string())?;
+        dir.sync_all().await.map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 /// Asynchronous FIFO Walrus/Morse proof logger (prevents Sui object lock races).
@@ -295,6 +383,9 @@ struct QueuedJob {
 pub struct MorseProofService {
     sender: mpsc::Sender<QueuedJob>,
     pending_count: Arc<AtomicUsize>,
+    journal_dir: PathBuf,
+    waiters: ProofWaiters,
+    ready: tokio::sync::watch::Receiver<bool>,
 }
 
 impl MorseProofService {
@@ -306,50 +397,103 @@ impl MorseProofService {
         exec_timeout: Duration,
         runner: Arc<dyn MorseRunner>,
     ) -> Self {
-        let (sender, mut receiver) = mpsc::channel::<QueuedJob>(256);
+        let (sender, receiver) = mpsc::channel::<QueuedJob>(256);
         let pending_count = Arc::new(AtomicUsize::new(0));
         let pending_worker = Arc::clone(&pending_count);
 
+        let journal_dir = tmp_dir.join("puls-morse-journal");
+        let waiters: ProofWaiters = Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new()));
+        let worker_waiters = Arc::clone(&waiters);
+        let (ready_tx, ready) = tokio::sync::watch::channel(false);
+        // One wallet, one mutation at a time: parallel CLI processes race Sui objects.
         tokio::spawn(async move {
-            while let Some(job) = receiver.recv().await {
-                let res = process_job(
-                    &job.input,
-                    &pub_slug,
-                    &tmp_dir,
-                    max_retries,
-                    retry_delay,
-                    exec_timeout,
-                    runner.as_ref(),
-                )
-                .await;
+            let mut receiver = receiver;
+            let mut recovery = std::collections::VecDeque::new();
+            if let Ok(mut entries) = tokio::fs::read_dir(tmp_dir.join("puls-morse-journal")).await {
+                while let Ok(Some(entry)) = entries.next_entry().await {
+                    if entry.path().extension().and_then(|s| s.to_str()) != Some("json") { continue; }
+                    if let Ok(bytes) = tokio::fs::read(entry.path()).await
+                        && let Ok(journal) = serde_json::from_slice::<ProofJournal>(&bytes)
+                        && journal.state == "queued" && recovery.len() < 4096 {
+                        let (tx, _) = tokio::sync::watch::channel(None);
+                        pending_worker.fetch_add(1, Ordering::SeqCst);
+                        recovery.push_back(QueuedJob { journal, path: entry.path(), tx });
+                    }
+                }
+            }
+            let _ = ready_tx.send(true);
+            loop {
+                let next = match recovery.pop_front() { Some(job) => Some(job), None => receiver.recv().await };
+                let Some(mut job) = next else { break };
+                job.journal.state = "submitted".into();
+                let res = match save_journal(&job.path, &job.journal).await {
+                    Err(e) => Err(format!("journal unavailable before submission: {e}")),
+                    Ok(()) => process_job(&job.journal.input, &pub_slug, &tmp_dir,
+                        max_retries, retry_delay, exec_timeout, runner.as_ref()).await,
+                };
+                match &res {
+                    Ok(receipt) => {
+                        job.journal.state = "completed".into();
+                        job.journal.result = Some(receipt.clone());
+                    }
+                    Err(e) => {
+                        job.journal.state = "needs_reconciliation".into();
+                        job.journal.error = Some(e.clone());
+                    }
+                }
+                // Keep the result in the live waiter if disk persistence fails. Never resubmit.
+                if let Err(e) = save_journal(&job.path, &job.journal).await {
+                    warn!("[morse] receipt journal persistence failed: {e}");
+                } else {
+                    worker_waiters.lock().await.remove(&job.journal.input.slug);
+                }
                 pending_worker.fetch_sub(1, Ordering::SeqCst);
-                let _ = job.tx.send(res);
+                let _ = job.tx.send(res.into());
             }
         });
 
-        Self {
-            sender,
-            pending_count,
-        }
+        Self { sender, pending_count, journal_dir, waiters, ready }
     }
 
     pub fn from_env() -> Self {
         let pub_slug = std::env::var("MORSE_PUB_SLUG").unwrap_or_else(|_| "puls-market".into());
+        let exec_timeout = std::env::var("MORSE_EXEC_TIMEOUT_SECS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .filter(|n| *n > 0)
+            .unwrap_or(25);
+        let max_retries = std::env::var("MORSE_MAX_RETRIES")
+            .ok()
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .unwrap_or(1);
         Self::new(
             pub_slug,
-            std::env::temp_dir(),
-            2,
-            Duration::from_millis(500),
-            Duration::from_secs(60),
+            PathBuf::from("/opt/puls-backend/data/morse"),
+            max_retries,
+            Duration::from_millis(400),
+            Duration::from_secs(exec_timeout),
             Arc::new(CliMorseRunner),
         )
+    }
+
+    pub async fn completed_proof(&self, slug: &str) -> Option<RecordProofResult> {
+        validate_slug(slug, "slug").ok()?;
+        let bytes = tokio::fs::read(self.journal_dir.join(format!("{slug}.json"))).await.ok()?;
+        serde_json::from_slice::<ProofJournal>(&bytes).ok()?.result
     }
 
     pub fn pending_count(&self) -> usize {
         self.pending_count.load(Ordering::SeqCst)
     }
 
-    pub async fn record_proof(&self, input: RecordProofInput) -> Result<RecordProofResult, String> {
+    /// Queue a proof and wait at most `budget` for the worker to finish it.
+    /// The deadline bounds caller waiting, not accepted work. Receipts are journaled
+    /// before delivery; retries with the same slug never submit another transaction.
+    pub async fn record_proof_with_budget(
+        &self,
+        input: RecordProofInput,
+        budget: Duration,
+    ) -> Result<RecordProofResult, String> {
         if input.proof_type != PROOF_TYPE_AI_TRADE_RECEIPT
             && input.proof_type != PROOF_TYPE_MARKET_RESOLUTION
         {
@@ -357,16 +501,67 @@ impl MorseProofService {
         }
         validate_slug(&input.slug, "slug")?;
 
-        let (tx, rx) = oneshot::channel();
-        self.pending_count.fetch_add(1, Ordering::SeqCst);
+        let deadline = tokio::time::Instant::now() + budget;
+        tokio::time::timeout_at(deadline, async {
+            let mut ready = self.ready.clone();
+            while !*ready.borrow() { ready.changed().await.map_err(|_| "Morse recovery stopped".to_string())?; }
+            let mut waiters = self.waiters.lock().await;
+            let mut rx = if let Some(rx) = waiters.get(&input.slug) {
+                rx.clone()
+            } else {
+                tokio::fs::create_dir_all(&self.journal_dir).await.map_err(|e| e.to_string())?;
+                let path = self.journal_dir.join(format!("{}.json", input.slug));
+                if let Ok(bytes) = tokio::fs::read(&path).await {
+                    let journal: ProofJournal = serde_json::from_slice(&bytes)
+                        .map_err(|e| format!("invalid proof journal; refusing replay: {e}"))?;
+                    if serde_json::to_value(&journal.input).ok() != serde_json::to_value(&input).ok() {
+                        return Err("proof slug already used for different input".into());
+                    }
+                    if let Some(result) = journal.result { return Ok(result); }
+                    if journal.state == "queued" || journal.state == "submitted" {
+                        // Recovery owns queued work. Wait for its durable result, never replay here.
+                        loop {
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                            let bytes = tokio::fs::read(&path).await.map_err(|e| e.to_string())?;
+                            let current: ProofJournal = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                            if let Some(result) = current.result { return Ok(result); }
+                            if current.state == "needs_reconciliation" { break; }
+                        }
+                    }
+                    return Err("proof submission requires reconciliation; refusing duplicate transaction".into());
+                }
+                // Reserve capacity BEFORE accepting durable work; no unbounded blocked senders.
+                let permit = self.sender.try_reserve().map_err(|_| "Morse queue full or closed".to_string())?;
+                let mut entries = tokio::fs::read_dir(&self.journal_dir).await.map_err(|e| e.to_string())?;
+                let mut count = 0;
+                while entries.next_entry().await.map_err(|e| e.to_string())?.is_some() {
+                    count += 1;
+                    if count >= 4096 { return Err("Morse journal capacity reached; archive reconciled receipts before accepting work".into()); }
+                }
+                let journal = ProofJournal { input: input.clone(), state: "queued".into(), result: None, error: None };
+                save_journal(&path, &journal).await?;
+                let (tx, rx) = tokio::sync::watch::channel(None);
+                waiters.insert(input.slug.clone(), rx.clone());
+                self.pending_count.fetch_add(1, Ordering::SeqCst);
+                permit.send(QueuedJob { journal, path, tx });
+                rx
+            };
+            drop(waiters);
+            loop {
+                if let Some(result) = rx.borrow().clone() { return result; }
+                rx.changed().await.map_err(|_| "Morse worker dropped the job".to_string())?;
+            }
+        }).await.map_err(|_| format!("anchor budget of {}s exceeded; receipt retained in durable journal", budget.as_secs()))?
+    }
 
-        if self.sender.send(QueuedJob { input, tx }).await.is_err() {
-            self.pending_count.fetch_sub(1, Ordering::SeqCst);
-            return Err("Morse FIFO worker channel closed".into());
-        }
-
-        rx.await
-            .map_err(|_| "Morse FIFO worker dropped job".to_string())?
+    pub async fn record_proof(&self, input: RecordProofInput) -> Result<RecordProofResult, String> {
+        let budget = std::env::var("MORSE_CLIENT_BUDGET_SECS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .filter(|n| *n > 0)
+            .map(Duration::from_secs)
+            .unwrap_or_else(|| Duration::from_secs(90));
+        self.record_proof_with_budget(input, budget).await
     }
 }
 
@@ -471,7 +666,12 @@ async fn write_to_morse_with_retry(
         {
             Ok(out) => return Ok(out),
             Err(err) => {
+                // Only failures proven to precede process creation are safe to replay.
+                let no_retry = !err.starts_with("Failed to spawn morse CLI:");
                 last_err = Some(err);
+                if no_retry {
+                    break;
+                }
                 if attempt < max_retries && !retry_delay.is_zero() {
                     let factor = 1u32.checked_shl(attempt as u32).unwrap_or(16);
                     tokio::time::sleep(retry_delay * factor).await;
@@ -546,6 +746,70 @@ async fn exec_morse_once(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    struct SlowRunner {
+        calls: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl MorseRunner for SlowRunner {
+        async fn run_entry_add(&self, _args: Vec<String>, _timeout: Duration) -> Result<String, String> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(80)).await;
+            Ok(json!({"entryId": "late-entry", "walrusBlobId": "late-blob"}).to_string())
+        }
+    }
+
+    #[tokio::test]
+    async fn budget_timeout_retains_receipt_without_resubmitting() {
+        let dir = std::env::temp_dir().join(format!("morse-regression-{}", Uuid::new_v4()));
+        tokio::fs::create_dir_all(&dir).await.unwrap();
+        let runner = Arc::new(SlowRunner { calls: AtomicUsize::new(0) });
+        let svc = MorseProofService::new("puls-market".into(), dir.clone(), 0,
+            Duration::ZERO, Duration::from_secs(1), runner.clone());
+        let input = RecordProofInput { market_id: 1, slug: "late-proof".into(),
+            proof_type: PROOF_TYPE_AI_TRADE_RECEIPT, payload: json!({"receipt": 1}), anchor_onchain: false };
+        assert!(svc.record_proof_with_budget(input.clone(), Duration::from_millis(10)).await.is_err());
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        let receipt = svc.record_proof_with_budget(input, Duration::from_secs(1)).await.unwrap();
+        assert_eq!(receipt.entry_id, "late-entry");
+        assert_eq!(runner.calls.load(Ordering::SeqCst), 1, "timeout must not discard a completed receipt and resubmit a transaction");
+        tokio::fs::remove_dir_all(dir).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn queued_journal_recovers_after_restart() {
+        let dir = std::env::temp_dir().join(format!("morse-recovery-{}", Uuid::new_v4()));
+        let journal_dir = dir.join("puls-morse-journal");
+        tokio::fs::create_dir_all(&journal_dir).await.unwrap();
+        let input = RecordProofInput { market_id: 1, slug: "recovered-proof".into(), proof_type: 1,
+            payload: json!({"receipt": 2}), anchor_onchain: false };
+        save_journal(&journal_dir.join("recovered-proof.json"), &ProofJournal {
+            input: input.clone(), state: "queued".into(), result: None, error: None,
+        }).await.unwrap();
+        let svc = MorseProofService::new("puls-market".into(), dir.clone(), 0,
+            Duration::ZERO, Duration::from_secs(1), Arc::new(MockRunner));
+        let result = svc.record_proof_with_budget(input, Duration::from_secs(2)).await;
+        assert!(result.is_ok(), "safely queued durable proof must recover: {result:?}");
+        tokio::fs::remove_dir_all(dir).await.unwrap();
+    }
+
+    struct AmbiguousRunner(AtomicUsize);
+    #[async_trait]
+    impl MorseRunner for AmbiguousRunner {
+        async fn run_entry_add(&self, _: Vec<String>, _: Duration) -> Result<String, String> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Err("Morse CLI timed out".into())
+        }
+    }
+
+    #[tokio::test]
+    async fn ambiguous_submission_is_not_retried() {
+        let runner = AmbiguousRunner(AtomicUsize::new(0));
+        let _ = write_to_morse_with_retry("ambiguous", "puls-market", COLLECTION_TRADE_PROOFS,
+            b"{}", &std::env::temp_dir(), 3, Duration::ZERO, Duration::from_secs(1), &runner).await;
+        assert_eq!(runner.0.load(Ordering::SeqCst), 1, "a timeout can occur after transaction submission");
+    }
 
     struct MockRunner;
 

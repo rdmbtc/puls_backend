@@ -3,18 +3,48 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
+use axum::body::Bytes;
 use serde_json::{Value, json};
 use sqlx::postgres::PgPool;
 use tokio::sync::{Mutex as AsyncMutex, Notify, RwLock as AsyncRwLock};
 use tracing::{info, warn};
 
 use crate::db;
+use crate::express_helpers::compute_etag;
 use crate::state::events;
 
 const DEFAULT_TRADES_CAP: usize = 5000;
 const DEFAULT_NOTIF_PER_USER: usize = 50;
-const L1_MEM_TTL_SECS: u64 = 15;
-const L1_MEM_CAP: usize = 500;
+const L1_MEM_TTL_SECS: u64 = 60;
+const L1_MEM_CAP: usize = 8192;
+
+/// Pre-serialized JSON payload + weak ETag cached in L1 for zero-clone HTTP serving.
+#[derive(Clone, Debug)]
+pub struct PreSerializedJson {
+    pub bytes: Bytes,
+    pub etag: Arc<str>,
+}
+
+impl PreSerializedJson {
+    pub fn from_value(val: &Value) -> Self {
+        let json_text = serde_json::to_string(val)
+            .unwrap_or_else(|_| "{}".to_string())
+            .replace(":1e-6", ":0.000001");
+        let etag: Arc<str> = Arc::from(compute_etag(json_text.as_bytes()));
+        Self {
+            bytes: Bytes::from(json_text.into_bytes()),
+            etag,
+        }
+    }
+}
+
+#[derive(Clone)]
+struct L1Entry {
+    inserted_at: Instant,
+    fresh_ttl: Duration,
+    val: Value,
+    wire: Option<PreSerializedJson>,
+}
 
 struct LruMap {
     cap: usize,
@@ -472,16 +502,18 @@ impl TtlCache {
     }
 }
 
-/// Valkey / Redis connection manager with L1 in-memory cache + graceful offline fallback.
+/// Valkey / Redis connection manager with L1 in-memory cache + SWR + pre-serialized bytes + graceful offline fallback.
 #[derive(Clone)]
 pub struct ValkeyCache {
     conn: Option<redis::aio::ConnectionManager>,
-    l1: Arc<Mutex<HashMap<String, (Instant, Value)>>>,
+    l1: Arc<Mutex<HashMap<String, L1Entry>>>,
+    swr_in_flight: Arc<AsyncMutex<HashMap<String, Arc<Notify>>>>,
 }
 
 impl ValkeyCache {
     pub async fn from_env() -> Self {
         let l1 = Arc::new(Mutex::new(HashMap::new()));
+        let swr_in_flight = Arc::new(AsyncMutex::new(HashMap::new()));
         let url = std::env::var("VALKEY_URL")
             .ok()
             .or_else(|| std::env::var("REDIS_URL").ok())
@@ -490,7 +522,7 @@ impl ValkeyCache {
 
         let Some(mut url) = url else {
             info!("[valkey] VALKEY_URL/REDIS_URL not set, running in-memory cache mode");
-            return Self { conn: None, l1 };
+            return Self { conn: None, l1, swr_in_flight };
         };
 
         let insecure_tls = std::env::var("VALKEY_INSECURE_TLS")
@@ -510,7 +542,7 @@ impl ValkeyCache {
             Ok(c) => c,
             Err(e) => {
                 warn!("[valkey] client init failed (falling back to in-memory): {e}");
-                return Self { conn: None, l1 };
+                return Self { conn: None, l1, swr_in_flight };
             }
         };
 
@@ -534,6 +566,7 @@ impl ValkeyCache {
                 Self {
                     conn: Some(mgr),
                     l1,
+                    swr_in_flight,
                 }
             }
             Ok(Err(e)) => {
@@ -541,11 +574,11 @@ impl ValkeyCache {
                     "[valkey] connection error after {}ms (falling back to in-memory): {e}",
                     t0.elapsed().as_millis()
                 );
-                Self { conn: None, l1 }
+                Self { conn: None, l1, swr_in_flight }
             }
             Err(_) => {
                 warn!("[valkey] connection timed out after 10s (falling back to in-memory)");
-                Self { conn: None, l1 }
+                Self { conn: None, l1, swr_in_flight }
             }
         }
     }
@@ -555,12 +588,17 @@ impl ValkeyCache {
     }
 
     pub async fn get_json(&self, key: &str) -> Option<Value> {
+        self.get_json_with_l1_ttl(key, L1_MEM_TTL_SECS).await
+    }
+
+    /// Like `get_json`, but caches Valkey hits in L1 for `l1_secs` (ideal for immutable metadata like Walrus seals).
+    pub async fn get_json_with_l1_ttl(&self, key: &str, l1_secs: u64) -> Option<Value> {
         {
             let g = self.l1.lock().expect("l1 mutex poisoned");
-            if let Some((at, val)) = g.get(key)
-                && at.elapsed() < Duration::from_secs(L1_MEM_TTL_SECS)
+            if let Some(entry) = g.get(key)
+                && entry.inserted_at.elapsed() < entry.fresh_ttl
             {
-                return Some(val.clone());
+                return Some(entry.val.clone());
             }
         }
 
@@ -569,26 +607,312 @@ impl ValkeyCache {
         cmd.arg(key);
         let raw: Option<String> = Self::query_with_retry(mgr, &cmd).await.ok()?;
         let parsed: Value = serde_json::from_str(&raw?).ok()?;
-        self.set_l1(key, parsed.clone());
+        self.set_l1(key, parsed.clone(), Duration::from_secs(l1_secs.max(1)), None);
         Some(parsed)
     }
 
+    /// Fast synchronous L1-only peek (never hits network).
+    pub fn get_l1_fresh(&self, key: &str) -> Option<Value> {
+        let g = self.l1.lock().expect("l1 mutex poisoned");
+        let entry = g.get(key)?;
+        if entry.inserted_at.elapsed() < entry.fresh_ttl {
+            Some(entry.val.clone())
+        } else {
+            None
+        }
+    }
+
+    /// Return `(value, is_fresh)` from L1 even if stale (up to `stale_ttl`), without hitting remote Valkey if present in L1.
+    pub fn get_l1_swr(&self, key: &str, stale_ttl: Duration) -> Option<(Value, bool)> {
+        let g = self.l1.lock().expect("l1 mutex poisoned");
+        if let Some(entry) = g.get(key) {
+            let elapsed = entry.inserted_at.elapsed();
+            if elapsed < entry.fresh_ttl {
+                return Some((entry.val.clone(), true));
+            }
+            if elapsed < stale_ttl {
+                return Some((entry.val.clone(), false));
+            }
+        }
+        None
+    }
+
+    /// Return `(pre_serialized, is_fresh)` from L1 with zero JSON re-serialization or Value cloning.
+    pub fn get_l1_wire_swr(
+        &self,
+        key: &str,
+        stale_ttl: Duration,
+    ) -> Option<(PreSerializedJson, bool)> {
+        let mut g = self.l1.lock().expect("l1 mutex poisoned");
+        let entry = g.get_mut(key)?;
+        let elapsed = entry.inserted_at.elapsed();
+        let is_fresh = elapsed < entry.fresh_ttl;
+        if !is_fresh && elapsed >= stale_ttl {
+            return None;
+        }
+        let wire = entry
+            .wire
+            .get_or_insert_with(|| PreSerializedJson::from_value(&entry.val))
+            .clone();
+        Some((wire, is_fresh))
+    }
+
+    /// Mark an L1 entry stale without deleting it so the next request serves immediately via SWR
+    /// and triggers one background refresh (zero cold stalls).
+    pub fn mark_stale(&self, key: &str) {
+        let mut g = self.l1.lock().expect("l1 mutex poisoned");
+        if let Some(entry) = g.get_mut(key) {
+            entry.fresh_ttl = Duration::ZERO;
+        }
+    }
+
+    /// Mark all L1 entries matching `prefix` stale without deleting them.
+    pub fn mark_stale_prefix(&self, prefix: &str) {
+        let mut g = self.l1.lock().expect("l1 mutex poisoned");
+        for (k, entry) in g.iter_mut() {
+            if k.starts_with(prefix) {
+                entry.fresh_ttl = Duration::ZERO;
+            }
+        }
+    }
+
+    /// Zero-copy pre-serialized SWR helper for hot HTTP GET endpoints.
+    pub async fn get_or_swr_wire<F, Fut>(
+        &self,
+        key: &str,
+        fresh_secs: u64,
+        stale_secs: u64,
+        fetcher: F,
+    ) -> PreSerializedJson
+    where
+        F: FnOnce() -> Fut + Send + 'static,
+        Fut: Future<Output = Value> + Send + 'static,
+    {
+        self.get_or_swr_wire_if(key, fresh_secs, stale_secs, |_| true, fetcher)
+            .await
+    }
+
+    /// Zero-copy pre-serialized SWR helper with cacheability predicate.
+    pub async fn get_or_swr_wire_if<F, Fut, P>(
+        &self,
+        key: &str,
+        fresh_secs: u64,
+        stale_secs: u64,
+        should_cache: P,
+        fetcher: F,
+    ) -> PreSerializedJson
+    where
+        F: FnOnce() -> Fut + Send + 'static,
+        Fut: Future<Output = Value> + Send + 'static,
+        P: FnOnce(&Value) -> bool + Send + 'static,
+    {
+        let stale_dur = Duration::from_secs(stale_secs.max(fresh_secs));
+        if let Some((wire, is_fresh)) = self.get_l1_wire_swr(key, stale_dur) {
+            if !is_fresh {
+                let mut inf = self.swr_in_flight.lock().await;
+                if !inf.contains_key(key) {
+                    let n = Arc::new(Notify::new());
+                    inf.insert(key.to_string(), Arc::clone(&n));
+                    drop(inf);
+                    let this = self.clone();
+                    let k = key.to_string();
+                    tokio::spawn(async move {
+                        let fresh_val = fetcher().await;
+                        if should_cache(&fresh_val) {
+                            this.set_json(&k, &fresh_val, fresh_secs).await;
+                        }
+                        let mut inf2 = this.swr_in_flight.lock().await;
+                        inf2.remove(&k);
+                        n.notify_waiters();
+                    });
+                }
+            }
+            return wire;
+        }
+
+        let val = self
+            .get_or_swr_if(key, fresh_secs, stale_secs, should_cache, fetcher)
+            .await;
+        if let Some((wire, _)) = self.get_l1_wire_swr(key, stale_dur) {
+            return wire;
+        }
+        PreSerializedJson::from_value(&val)
+    }
+
+    /// Stale-While-Revalidate with singleflight deduplication.
+    /// - If fresh in L1: returns immediately (<0.1ms).
+    /// - If stale in L1 (within `stale_secs`): returns stale immediately AND spawns ONE background refresh.
+    /// - If missing: deduplicates concurrent callers via singleflight, checks Valkey, or runs `fetcher`.
+    pub async fn get_or_swr<F, Fut>(
+        &self,
+        key: &str,
+        fresh_secs: u64,
+        stale_secs: u64,
+        fetcher: F,
+    ) -> Value
+    where
+        F: FnOnce() -> Fut + Send + 'static,
+        Fut: Future<Output = Value> + Send + 'static,
+    {
+        self.get_or_swr_if(key, fresh_secs, stale_secs, |_| true, fetcher)
+            .await
+    }
+
+    /// Stale-While-Revalidate with singleflight deduplication and a cacheability predicate.
+    /// When `should_cache(&val)` is false, existing stale L1/Valkey entries are preserved.
+    pub async fn get_or_swr_if<F, Fut, P>(
+        &self,
+        key: &str,
+        fresh_secs: u64,
+        stale_secs: u64,
+        should_cache: P,
+        fetcher: F,
+    ) -> Value
+    where
+        F: FnOnce() -> Fut + Send + 'static,
+        Fut: Future<Output = Value> + Send + 'static,
+        P: FnOnce(&Value) -> bool + Send + 'static,
+    {
+        struct InFlightGuard {
+            map: Arc<AsyncMutex<HashMap<String, Arc<Notify>>>>,
+            key: String,
+            notify: Arc<Notify>,
+            armed: bool,
+        }
+        impl Drop for InFlightGuard {
+            fn drop(&mut self) {
+                if !self.armed {
+                    return;
+                }
+                let map = Arc::clone(&self.map);
+                let key = std::mem::take(&mut self.key);
+                let notify = Arc::clone(&self.notify);
+                if let Ok(mut inf) = map.try_lock() {
+                    inf.remove(&key);
+                    notify.notify_waiters();
+                } else {
+                    tokio::spawn(async move {
+                        let mut inf = map.lock().await;
+                        inf.remove(&key);
+                        notify.notify_waiters();
+                    });
+                }
+            }
+        }
+
+        let stale_dur = Duration::from_secs(stale_secs.max(fresh_secs));
+        if let Some((val, is_fresh)) = self.get_l1_swr(key, stale_dur) {
+            if !is_fresh {
+                // Spawn background refresh if not already in flight
+                let mut inf = self.swr_in_flight.lock().await;
+                if !inf.contains_key(key) {
+                    let n = Arc::new(Notify::new());
+                    inf.insert(key.to_string(), Arc::clone(&n));
+                    drop(inf);
+                    let this = self.clone();
+                    let k = key.to_string();
+                    tokio::spawn(async move {
+                        let mut guard = InFlightGuard {
+                            map: Arc::clone(&this.swr_in_flight),
+                            key: k.clone(),
+                            notify: Arc::clone(&n),
+                            armed: true,
+                        };
+                        let fresh_val = fetcher().await;
+                        if should_cache(&fresh_val) {
+                            this.set_json(&k, &fresh_val, fresh_secs).await;
+                        }
+                        let mut inf2 = this.swr_in_flight.lock().await;
+                        inf2.remove(&k);
+                        guard.armed = false;
+                        n.notify_waiters();
+                    });
+                }
+            }
+            return val;
+        }
+
+        // Cold miss: singleflight
+        let (notify, is_leader) = {
+            let mut inf = self.swr_in_flight.lock().await;
+            if let Some(existing) = inf.get(key) {
+                (Arc::clone(existing), false)
+            } else {
+                let n = Arc::new(Notify::new());
+                inf.insert(key.to_string(), Arc::clone(&n));
+                (n, true)
+            }
+        };
+
+        if !is_leader {
+            let _ = tokio::time::timeout(Duration::from_secs(12), notify.notified()).await;
+            if let Some((val, _)) = self.get_l1_swr(key, stale_dur) {
+                return val;
+            }
+            return fetcher().await;
+        }
+
+        let mut guard = InFlightGuard {
+            map: Arc::clone(&self.swr_in_flight),
+            key: key.to_string(),
+            notify: Arc::clone(&notify),
+            armed: true,
+        };
+
+        // Leader: check remote Valkey first before running expensive fetcher
+        if let Some(mgr) = self.conn.clone() {
+            let mut cmd = redis::cmd("GET");
+            cmd.arg(key);
+            if let Ok(Some(raw)) = Self::query_with_retry::<Option<String>>(mgr, &cmd).await
+                && let Ok(parsed) = serde_json::from_str::<Value>(&raw)
+            {
+                let wire = PreSerializedJson::from_value(&parsed);
+                self.set_l1(
+                    key,
+                    parsed.clone(),
+                    Duration::from_secs(fresh_secs.clamp(1, 3600)),
+                    Some(wire),
+                );
+                let mut inf = self.swr_in_flight.lock().await;
+                inf.remove(key);
+                guard.armed = false;
+                notify.notify_waiters();
+                return parsed;
+            }
+        }
+
+        let fresh_val = fetcher().await;
+        if should_cache(&fresh_val) {
+            self.set_json(key, &fresh_val, fresh_secs).await;
+        }
+        {
+            let mut inf = self.swr_in_flight.lock().await;
+            inf.remove(key);
+            guard.armed = false;
+        }
+        notify.notify_waiters();
+        fresh_val
+    }
+
     pub async fn set_json(&self, key: &str, val: &Value, ttl_secs: u64) {
-        self.set_l1(key, val.clone());
+        let l1_ttl = Duration::from_secs(ttl_secs.clamp(1, 3600));
+        let wire = PreSerializedJson::from_value(val);
+        let payload = String::from_utf8_lossy(&wire.bytes).into_owned();
+        self.set_l1(key, val.clone(), l1_ttl, Some(wire));
         let Some(mgr) = self.conn.clone() else {
             return;
         };
-        let Ok(payload) = serde_json::to_string(val) else {
-            return;
-        };
-        let mut cmd = redis::cmd("SET");
-        cmd.arg(key).arg(payload);
-        if ttl_secs > 0 {
-            cmd.arg("EX").arg(ttl_secs);
-        }
-        if let Err(e) = Self::query_with_retry::<()>(mgr, &cmd).await {
-            warn!("[valkey] set_json error for {key}: {e}");
-        }
+        let key_owned = key.to_string();
+        tokio::spawn(async move {
+            let mut cmd = redis::cmd("SET");
+            cmd.arg(&key_owned).arg(payload);
+            if ttl_secs > 0 {
+                cmd.arg("EX").arg(ttl_secs);
+            }
+            if let Err(e) = Self::query_with_retry::<()>(mgr, &cmd).await {
+                warn!("[valkey] set_json error for {key_owned}: {e}");
+            }
+        });
     }
 
     pub async fn ping_ms(&self) -> Option<u128> {
@@ -617,15 +941,33 @@ impl ValkeyCache {
         }
     }
 
-    fn set_l1(&self, key: &str, val: Value) {
+    fn set_l1(&self, key: &str, val: Value, ttl: Duration, wire: Option<PreSerializedJson>) {
         let mut g = self.l1.lock().expect("l1 mutex poisoned");
-        if g.len() >= L1_MEM_CAP
-            && !g.contains_key(key)
-            && let Some(first) = g.keys().next().cloned()
-        {
-            g.remove(&first);
+        if g.len() >= L1_MEM_CAP && !g.contains_key(key) {
+            let now = Instant::now();
+            // First prune entries well past stale window so hot API keys are never evicted.
+            g.retain(|_, e| {
+                let keep_for = e.fresh_ttl.saturating_mul(4).max(Duration::from_secs(600));
+                now.duration_since(e.inserted_at) < keep_for
+            });
+            if g.len() >= L1_MEM_CAP
+                && let Some(oldest_key) = g
+                    .iter()
+                    .min_by_key(|(_, e)| e.inserted_at)
+                    .map(|(k, _)| k.clone())
+            {
+                g.remove(&oldest_key);
+            }
         }
-        g.insert(key.to_string(), (Instant::now(), val));
+        g.insert(
+            key.to_string(),
+            L1Entry {
+                inserted_at: Instant::now(),
+                fresh_ttl: ttl,
+                val,
+                wire,
+            },
+        );
     }
 
     pub async fn del(&self, key: &str) {
@@ -651,17 +993,28 @@ impl ValkeyCache {
         let Some(mgr) = self.conn.clone() else {
             return;
         };
-        let mut scan_cmd = redis::cmd("KEYS");
-        scan_cmd.arg(format!("{prefix}*"));
-        if let Ok(keys) = Self::query_with_retry::<Vec<String>>(mgr.clone(), &scan_cmd).await
-            && !keys.is_empty()
-        {
-            let mut del_cmd = redis::cmd("DEL");
-            for k in &keys {
-                del_cmd.arg(k);
+        let mut cursor = 0u64;
+        let pattern = format!("{prefix}*");
+        loop {
+            let mut scan_cmd = redis::cmd("SCAN");
+            scan_cmd.arg(cursor).arg("MATCH").arg(&pattern).arg("COUNT").arg(100);
+            let Ok((next_cursor, keys)) =
+                Self::query_with_retry::<(u64, Vec<String>)>(mgr.clone(), &scan_cmd).await
+            else {
+                break;
+            };
+            if !keys.is_empty() {
+                let mut del_cmd = redis::cmd("DEL");
+                for k in &keys {
+                    del_cmd.arg(k);
+                }
+                if let Err(e) = Self::query_with_retry::<()>(mgr.clone(), &del_cmd).await {
+                    warn!("[valkey] del_prefix error for {prefix}: {e}");
+                }
             }
-            if let Err(e) = Self::query_with_retry::<()>(mgr, &del_cmd).await {
-                warn!("[valkey] del_prefix error for {prefix}: {e}");
+            cursor = next_cursor;
+            if cursor == 0 {
+                break;
             }
         }
     }
@@ -669,6 +1022,9 @@ impl ValkeyCache {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
     use serde_json::json;
 
     #[test]
@@ -680,6 +1036,99 @@ mod tests {
         rt.block_on(async {
             cache.set("a".to_string(), json!({"v": 1})).await;
             assert_eq!(cache.get("a").await, Some(json!({"v": 1})));
+        });
+    }
+
+    #[test]
+    fn valkey_swr_deduplicates_concurrent_misses_and_serves_stale() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("rt");
+        rt.block_on(async {
+            let vk = super::ValkeyCache {
+                conn: None,
+                l1: Arc::new(Mutex::new(HashMap::new())),
+                swr_in_flight: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+            };
+            let calls = Arc::new(AtomicUsize::new(0));
+            let mut handles = Vec::new();
+            for _ in 0..8 {
+                let vk_c = vk.clone();
+                let calls_c = Arc::clone(&calls);
+                handles.push(tokio::spawn(async move {
+                    vk_c.get_or_swr("test:swr", 1, 60, move || async move {
+                        calls_c.fetch_add(1, Ordering::SeqCst);
+                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                        json!({"ok": true, "n": 42})
+                    })
+                    .await
+                }));
+            }
+            for h in handles {
+                let v = h.await.expect("join");
+                assert_eq!(v, json!({"ok": true, "n": 42}));
+            }
+            assert_eq!(calls.load(Ordering::SeqCst), 1, "singleflight must run fetcher once");
+
+            // Expire fresh TTL (1s) while staying within stale TTL (60s)
+            tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+            let calls_bg = Arc::clone(&calls);
+            let stale_val = vk
+                .get_or_swr("test:swr", 1, 60, move || async move {
+                    calls_bg.fetch_add(1, Ordering::SeqCst);
+                    json!({"ok": true, "n": 99})
+                })
+                .await;
+            assert_eq!(stale_val, json!({"ok": true, "n": 42}), "SWR must return stale immediately");
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            let refreshed = vk
+                .get_or_swr("test:swr", 1, 60, || async { json!({"ok": true, "n": 100}) })
+                .await;
+            assert_eq!(refreshed, json!({"ok": true, "n": 99}));
+
+            // get_or_swr_if must NOT overwrite stale cache when predicate returns false
+            tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+            let stale_again = vk
+                .get_or_swr_if(
+                    "test:swr",
+                    1,
+                    60,
+                    |v| v.get("n").and_then(|x| x.as_i64()).unwrap_or(0) > 0,
+                    || async { json!({"ok": true, "n": 0}) },
+                )
+                .await;
+            assert_eq!(stale_again, json!({"ok": true, "n": 99}));
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            let still_preserved = vk
+                .get_or_swr_if(
+                    "test:swr",
+                    1,
+                    60,
+                    |v| v.get("n").and_then(|x| x.as_i64()).unwrap_or(0) > 0,
+                    || async { json!({"ok": true, "n": 123}) },
+                )
+                .await;
+            assert_eq!(still_preserved, json!({"ok": true, "n": 99}));
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+            // mark_stale keeps stale entry (123) servable via get_or_swr_wire while refreshing in background to 777
+            vk.mark_stale("test:swr");
+            let wire_stale = vk
+                .get_or_swr_wire("test:swr", 60, 300, || async {
+                    json!({"ok": true, "n": 777})
+                })
+                .await;
+            assert!(wire_stale.bytes.windows(3).any(|w| w == b"123"));
+            assert!(wire_stale.etag.starts_with("W/\""));
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            let wire_fresh = vk
+                .get_or_swr_wire("test:swr", 60, 300, || async {
+                    json!({"ok": true, "n": 888})
+                })
+                .await;
+            assert!(wire_fresh.bytes.windows(3).any(|w| w == b"777"));
         });
     }
 }

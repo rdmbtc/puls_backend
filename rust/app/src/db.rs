@@ -173,6 +173,21 @@ fn decode_column(row: &PgRow, idx: usize, type_name: &str) -> Value {
     }
 }
 
+// Per-query transaction settings: never alter pooled-session or database defaults.
+// 16MB lets the complete-trade aggregate hash in memory instead of spilling an
+// incremental sort over ~190k heap visits. Bitmap scans remain available for
+// market comments, whose visibility map may require a heap fetch for every row.
+const AGGREGATE_READ_SETTINGS: &str = "SET LOCAL work_mem = '16MB'; SET LOCAL enable_indexscan = off; SET LOCAL enable_indexonlyscan = off";
+
+pub async fn begin_aggregate_read(pool: &PgPool) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION READ ONLY").execute(&mut *tx).await?;
+    for statement in AGGREGATE_READ_SETTINGS.split(';').map(str::trim) {
+        sqlx::query(statement).execute(&mut *tx).await?;
+    }
+    Ok(tx)
+}
+
 /// Execute an unparameterized SELECT and map all rows to JSON objects.
 pub async fn query_all_json(pool: &PgPool, sql: &str) -> Result<Vec<Value>, sqlx::Error> {
     let rows = sqlx::query(sql).fetch_all(pool).await?;
@@ -214,8 +229,14 @@ pub async fn fetch_pending_limit_orders(pool: &PgPool) -> Result<Vec<Value>, sql
 async fn ensure_perf_indexes(pool: &PgPool) {
     let stmts = [
         "CREATE INDEX IF NOT EXISTS idx_trades_state_created_at ON trades (state, created_at DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_trades_state_user_market ON trades (state, user_id, market_id)",
+        "CREATE INDEX IF NOT EXISTS idx_trades_market_state_created ON trades (market_id, state, created_at ASC)",
         "CREATE INDEX IF NOT EXISTS idx_notifications_type_created_at ON notifications (type, created_at DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_notifications_user_type_created ON notifications (user_id, type, created_at DESC)",
         "CREATE INDEX IF NOT EXISTS idx_comments_target_type_id ON comments (target_type, target_id)",
+        "CREATE INDEX IF NOT EXISTS idx_x402_payments_created_at ON x402_payments (created_at DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_creator_signals_status_pub ON creator_signals (status, published_at DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_blog_posts_status_pub ON blog_posts (status, published_at DESC)",
     ];
     for sql in stmts {
         if let Err(e) = sqlx::query(sql).execute(pool).await {
@@ -320,6 +341,39 @@ fn decode_pg_numeric_bytes(bytes: &[u8]) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::decode_pg_numeric_bytes;
+
+    /// Opt-in, read-only integration test. Never use connect_from_env here: it
+    /// also starts index maintenance. A one-connection pool proves SET LOCAL
+    /// does not leak when the same pooled session is reused.
+    #[tokio::test]
+    #[ignore = "requires AGGREGATE_TEST_DATABASE_URL; read-only live database probe"]
+    async fn aggregate_read_settings_are_local_and_preserve_results() {
+        use sqlx::postgres::PgPoolOptions;
+        let url = std::env::var("AGGREGATE_TEST_DATABASE_URL").unwrap();
+        let pool = PgPoolOptions::new().max_connections(1).connect(&url).await.unwrap();
+        let baseline: String = sqlx::query_scalar("SHOW work_mem").fetch_one(&pool).await.unwrap();
+        let expected: Vec<(i32, i64)> = sqlx::query_as(
+            "SELECT k, SUM(v)::bigint FROM (VALUES (1, 2), (1, 3), (2, -1)) t(k,v) GROUP BY k ORDER BY k",
+        ).fetch_all(&pool).await.unwrap();
+        let mut tx = super::begin_aggregate_read(&pool).await.unwrap();
+        let memory: String = sqlx::query_scalar("SHOW work_mem").fetch_one(&mut *tx).await.unwrap();
+        assert_eq!(memory, "16MB");
+        let readonly: String = sqlx::query_scalar("SHOW transaction_read_only").fetch_one(&mut *tx).await.unwrap();
+        assert_eq!(readonly, "on");
+        let actual: Vec<(i32, i64)> = sqlx::query_as(
+            "SELECT k, SUM(v)::bigint FROM (VALUES (1, 2), (1, 3), (2, -1)) t(k,v) GROUP BY k ORDER BY k",
+        ).fetch_all(&mut *tx).await.unwrap();
+        assert_eq!(expected, actual);
+        tx.commit().await.unwrap();
+        let restored: String = sqlx::query_scalar("SHOW work_mem").fetch_one(&pool).await.unwrap();
+        assert_eq!(restored, baseline);
+        // Rollback/drop is the error/cancellation path used by the callers.
+        let tx = super::begin_aggregate_read(&pool).await.unwrap();
+        tx.rollback().await.unwrap();
+        let restored: String = sqlx::query_scalar("SHOW enable_indexscan").fetch_one(&pool).await.unwrap();
+        assert_eq!(restored, "on");
+        pool.close().await;
+    }
 
     fn encode_pg_numeric(weight: i16, sign: u16, dscale: u16, digits: &[u16]) -> Vec<u8> {
         let mut out = Vec::with_capacity(8 + digits.len() * 2);

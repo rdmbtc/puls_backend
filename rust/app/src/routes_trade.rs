@@ -16,7 +16,7 @@ use tracing::{info, warn};
 use crate::arc;
 use crate::auth;
 use crate::circle;
-use crate::express_helpers::{check_route_limiter, json_response, v8_num};
+use crate::express_helpers::{check_route_limiter, json_response, json_response_wire, v8_num};
 use crate::state::{AppState, epoch_ms, events};
 use crate::x402::resolve_agent_display_name;
 
@@ -51,6 +51,8 @@ pub struct MarketsQuery {
 pub struct SlugQuery {
     pub slug: Option<String>,
     pub hours: Option<i64>,
+    #[serde(rename = "clobTokenId")]
+    pub clob_token_id: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -183,6 +185,16 @@ async fn rpc_proxy(
     resp
 }
 
+fn rpc_immutable_cache() -> &'static crate::cache::TtlCache {
+    static C: std::sync::OnceLock<crate::cache::TtlCache> = std::sync::OnceLock::new();
+    C.get_or_init(|| crate::cache::TtlCache::new(Duration::from_secs(3600), 500))
+}
+
+fn rpc_stale_cache() -> &'static crate::cache::TtlCache {
+    static C: std::sync::OnceLock<crate::cache::TtlCache> = std::sync::OnceLock::new();
+    C.get_or_init(|| crate::cache::TtlCache::new(Duration::from_secs(300), 1000))
+}
+
 async fn rpc_proxy_inner(state: Arc<AppState>, body: Value) -> Response {
     let Some(method) = body.get("method").and_then(Value::as_str) else {
         return json_response(
@@ -201,17 +213,32 @@ async fn rpc_proxy_inner(state: Arc<AppState>, body: Value) -> Response {
     let id_val = body.get("id").cloned().unwrap_or_else(|| json!(1));
     let jsonrpc = body.get("jsonrpc").and_then(Value::as_str).unwrap_or("2.0");
 
-    let cacheable = method == "eth_call";
+    let is_immutable = matches!(
+        method,
+        "eth_chainId" | "net_version" | "eth_getTransactionReceipt"
+    );
+    let cacheable = is_immutable
+        || matches!(
+            method,
+            "eth_call"
+                | "eth_blockNumber"
+                | "eth_gasPrice"
+                | "eth_getBalance"
+                | "eth_getTransactionCount"
+        );
     let cache_key = if cacheable {
         Some(format!("{method}:{params}"))
     } else {
         None
     };
 
-    if let Some(ref ck) = cache_key
-        && let Some(hit) = state.rpc_cache.get(ck).await
-    {
-        return json_response(StatusCode::OK, &hit);
+    if let Some(ref ck) = cache_key {
+        if is_immutable && let Some(hit) = rpc_immutable_cache().get(ck).await {
+            return json_response(StatusCode::OK, &hit);
+        }
+        if let Some(hit) = state.rpc_cache.get(ck).await {
+            return json_response(StatusCode::OK, &hit);
+        }
     }
 
     let req_payload = json!({
@@ -240,11 +267,23 @@ async fn rpc_proxy_inner(state: Arc<AppState>, body: Value) -> Response {
         {
             if let Some(ck) = cache_key
                 && parsed.get("error").is_none()
+                && (method != "eth_getTransactionReceipt"
+                    || parsed.get("result").is_some_and(|r| !r.is_null()))
             {
-                state.rpc_cache.set(ck, parsed.clone()).await;
+                if is_immutable {
+                    rpc_immutable_cache().set(ck.clone(), parsed.clone()).await;
+                }
+                state.rpc_cache.set(ck.clone(), parsed.clone()).await;
+                rpc_stale_cache().set(ck, parsed.clone()).await;
             }
             return json_response(StatusCode::OK, &parsed);
         }
+    }
+
+    if let Some(ref ck) = cache_key
+        && let Some(stale) = rpc_stale_cache().get(ck).await
+    {
+        return json_response(StatusCode::OK, &stale);
     }
 
     json_response(
@@ -627,11 +666,16 @@ pub(crate) async fn get_market_activity_agg(
             cmap.insert(tid.clone(), cnt.as_u64().unwrap_or(0) as usize);
         }
     } else if let Some(pool) = state.pg.as_ref()
-        && let Ok(rows) = sqlx::query_as::<_, (String, i64)>(
-            "SELECT target_id, COUNT(*) FROM comments WHERE target_type = 'market' GROUP BY target_id",
-        )
-        .fetch_all(pool)
-        .await
+        && let Ok(rows) = async {
+            let mut tx = crate::db::begin_aggregate_read(pool).await?;
+            let rows = sqlx::query_as::<_, (String, i64)>(
+                "SELECT target_id, COUNT(*) FROM comments WHERE target_type = 'market' GROUP BY target_id",
+            )
+            .fetch_all(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            Ok::<_, sqlx::Error>(rows)
+        }.await
     {
         for (tid, cnt) in rows {
             cmap.insert(tid, cnt as usize);
@@ -670,27 +714,187 @@ pub(crate) async fn get_market_activity_agg(
     (final_t, cmap)
 }
 
+const MASTER_MARKETS_KEY: &str = "v1:markets:master:150";
+const MASTER_MARKETS_LIMIT: usize = 150;
+
+/// Project a raw Gamma/merged market object down to the fields actually consumed by
+/// Flutter, web dashboards, and API clients (~85% payload reduction vs raw 92-key Gamma JSON).
+pub(crate) fn slim_market_json(val: Value) -> Value {
+    let Value::Object(mut obj) = val else {
+        return val;
+    };
+    const KEEP_KEYS: &[&str] = &[
+        "id",
+        "slug",
+        "contractAddress",
+        "question",
+        "category",
+        "outcomePrices",
+        "outcomes",
+        "yesPrice",
+        "noPrice",
+        "poolYes",
+        "poolNo",
+        "totalVolume",
+        "volumeNum",
+        "volume",
+        "liquidityNum",
+        "liquidity",
+        "volume24hr",
+        "oneDayPriceChange",
+        "lastTradePrice",
+        "bestBid",
+        "bestAsk",
+        "spread",
+        "competitive",
+        "clobTokenIds",
+        "endDate",
+        "endDateIso",
+        "image",
+        "featured",
+        "new",
+        "active",
+        "closed",
+        "ended",
+        "resolved",
+        "outcome",
+        "acceptingOrders",
+        "createdByAgent",
+        "creatorId",
+        "pulsTrades",
+        "pulsHolders",
+        "pulsVolume",
+        "commentsCount",
+    ];
+    let mut out = serde_json::Map::with_capacity(KEEP_KEYS.len() + 2);
+    for &k in KEEP_KEYS {
+        if let Some(v) = obj.remove(k) {
+            out.insert(k.to_string(), v);
+        }
+    }
+    if let Some(Value::String(desc)) = obj.remove("description") {
+        let trimmed = if desc.chars().count() > 500 {
+            let mut s: String = desc.chars().take(497).collect();
+            s.push_str("...");
+            s
+        } else {
+            desc
+        };
+        out.insert("description".to_string(), Value::String(trimmed));
+    }
+    // Preserve minimal event category hints (title, tags[].label, series[].slug) without 2KB Gamma bloat.
+    if let Some(Value::Array(events)) = obj.remove("events")
+        && let Some(Value::Object(ev)) = events.into_iter().next()
+    {
+        let mut min_ev = serde_json::Map::new();
+        if let Some(title) = ev.get("title").cloned() {
+            min_ev.insert("title".to_string(), title);
+        }
+        if let Some(Value::Array(tags)) = ev.get("tags") {
+            let min_tags: Vec<Value> = tags
+                .iter()
+                .take(3)
+                .filter_map(|t| t.get("label").and_then(Value::as_str))
+                .map(|lbl| json!({ "label": lbl }))
+                .collect();
+            if !min_tags.is_empty() {
+                min_ev.insert("tags".to_string(), Value::Array(min_tags));
+            }
+        }
+        if let Some(series) = ev.get("series") {
+            let slug_val = match series {
+                Value::Array(arr) => arr
+                    .first()
+                    .and_then(|s| s.get("slug"))
+                    .and_then(Value::as_str),
+                Value::Object(m) => m.get("slug").and_then(Value::as_str),
+                _ => None,
+            };
+            if let Some(sl) = slug_val {
+                min_ev.insert("series".to_string(), json!([{ "slug": sl }]));
+            }
+        }
+        if !min_ev.is_empty() {
+            out.insert("events".to_string(), Value::Array(vec![Value::Object(min_ev)]));
+        }
+    }
+    Value::Object(out)
+}
+
 async fn markets_list(
     Extension(state): Extension<Arc<AppState>>,
     Query(q): Query<MarketsQuery>,
 ) -> Response {
     let limit = q.limit.unwrap_or(50).clamp(1, 200);
     let offset = q.offset.unwrap_or(0);
-    let ck = format!("v1:markets:{limit}:{offset}");
-    if let Some(cached) = state.valkey.get_json(&ck).await {
-        return json_response(StatusCode::OK, &cached);
+    let ck = format!("v1:markets:slice:{limit}:{offset}");
+    let st = Arc::clone(&state);
+
+    // Most traffic (limit=100&offset=0, 50&0, 50&50, 15&0, 10&0) slices from one shared master snapshot.
+    if offset + limit <= MASTER_MARKETS_LIMIT {
+        let wire = state
+            .valkey
+            .get_or_swr_wire_if(
+                &ck,
+                20,
+                300,
+                |v| v.as_array().is_some_and(|a| !a.is_empty()),
+                move || async move {
+                    let st_m = Arc::clone(&st);
+                    let master = st
+                        .valkey
+                        .get_or_swr_if(
+                            MASTER_MARKETS_KEY,
+                            25,
+                            600,
+                            |v| v.as_array().is_some_and(|a| !a.is_empty()),
+                            move || async move {
+                                compute_markets_list(&st_m, MASTER_MARKETS_LIMIT, 0).await
+                            },
+                        )
+                        .await;
+                    if let Value::Array(items) = master {
+                        let sliced: Vec<Value> = items
+                            .into_iter()
+                            .skip(offset)
+                            .take(limit)
+                            .collect();
+                        Value::Array(sliced)
+                    } else {
+                        Value::Array(Vec::new())
+                    }
+                },
+            )
+            .await;
+        return json_response_wire(StatusCode::OK, &wire);
     }
 
-    let out = compute_markets_list(&state, limit, offset).await;
-    state.valkey.set_json(&ck, &out, 30).await;
-    json_response(StatusCode::OK, &out)
+    let wire = state
+        .valkey
+        .get_or_swr_wire_if(
+            &ck,
+            25,
+            300,
+            |v| v.as_array().is_some_and(|a| !a.is_empty()),
+            move || async move { compute_markets_list(&st, limit, offset).await },
+        )
+        .await;
+    json_response_wire(StatusCode::OK, &wire)
 }
 
-pub(crate) async fn compute_markets_list(state: &AppState, limit: usize, offset: usize) -> Value {
-    let (trade_agg, comment_agg) = get_market_activity_agg(state).await;
+pub(crate) async fn compute_markets_list(state: &Arc<AppState>, limit: usize, offset: usize) -> Value {
+    let gamma_path = format!(
+        "/markets?limit={limit}&active=true&closed=false&order=volume&ascending=false&offset={offset}"
+    );
+    let ((trade_agg, comment_agg), gamma_res) = tokio::join!(
+        get_market_activity_agg(state),
+        arc::fetch_gamma(state, &gamma_path)
+    );
     let now_ms = epoch_ms();
     let now_sec = (now_ms / 1000).max(0);
-    let mut merged: Vec<Value> = Vec::new();
+
+    let mut user_rows: Vec<(Value, String, i64, String)> = Vec::new();
+    let mut unique_cas: HashSet<String> = HashSet::new();
 
     for row in state.puls_cache.all_markets() {
         if row.get("is_user_created").and_then(Value::as_bool) != Some(true) {
@@ -705,15 +909,74 @@ pub(crate) async fn compute_markets_list(state: &AppState, limit: usize, offset:
         if deadline_sec > 0 && deadline_sec * 1000 <= now_ms {
             continue;
         }
-        let slug = row.get("slug").and_then(Value::as_str).unwrap_or("");
-        if arc::slug_event_date_passed(slug, now_sec) {
+        let slug = row.get("slug").and_then(Value::as_str).unwrap_or("").to_string();
+        if arc::slug_event_date_passed(&slug, now_sec) {
             continue;
         }
         let ca = row
             .get("contract_address")
             .and_then(Value::as_str)
-            .unwrap_or("");
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if !ca.is_empty() {
+            unique_cas.insert(ca.to_lowercase());
+        }
+        user_rows.push((row, slug, deadline_sec, ca));
+    }
 
+    let mut gamma_rows: Vec<(Value, Option<Value>)> = Vec::new();
+    if let Ok(Value::Array(pm_list)) = gamma_res {
+        for j in pm_list {
+            let slug = j
+                .get("slug")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let cached = state.puls_cache.market_by_slug(&slug);
+            let cached_archived = cached
+                .as_ref()
+                .and_then(|c| c.get("archived").and_then(Value::as_bool))
+                == Some(true);
+            if cached_archived || arc::is_stale_gamma_market(&j, &slug, now_sec) {
+                continue;
+            }
+            if let Some(ref c) = cached
+                && let Some(ca) = c.get("contract_address").and_then(Value::as_str).map(str::trim)
+                && !ca.is_empty()
+            {
+                unique_cas.insert(ca.to_lowercase());
+            }
+            gamma_rows.push((j, cached));
+        }
+    }
+
+    let mut info_map: HashMap<String, arc::MarketOnChainInfo> = HashMap::new();
+    if !unique_cas.is_empty() {
+        let sem = Arc::new(tokio::sync::Semaphore::new(16));
+        let mut join_set = tokio::task::JoinSet::new();
+        for ca in unique_cas {
+            let st = Arc::clone(state);
+            let sem = Arc::clone(&sem);
+            join_set.spawn(async move {
+                let _permit = sem.acquire_owned().await;
+                let res = arc::get_market_info_cached(&st, &ca).await;
+                (ca, res)
+            });
+        }
+        let _ = tokio::time::timeout(Duration::from_millis(2500), async {
+            while let Some(joined) = join_set.join_next().await {
+                if let Ok((ca, Ok(info))) = joined {
+                    info_map.insert(ca.to_lowercase(), info);
+                }
+            }
+        })
+        .await;
+    }
+
+    let mut merged: Vec<Value> = Vec::new();
+
+    for (row, slug, deadline_sec, ca) in user_rows {
         let mut yes_price = 0.5_f64;
         let mut no_price = 0.5_f64;
         let mut pool_yes = 0.0_f64;
@@ -722,7 +985,7 @@ pub(crate) async fn compute_markets_list(state: &AppState, limit: usize, offset:
         let mut resolved_on_chain = false;
 
         if !ca.is_empty()
-            && let Ok(info) = arc::get_market_info_cached(state, ca).await
+            && let Some(info) = info_map.get(&ca.to_lowercase())
         {
             resolved_on_chain = info.resolved;
             pool_yes = (info.yes_outstanding as f64) / 1_000_000.0;
@@ -746,7 +1009,7 @@ pub(crate) async fn compute_markets_list(state: &AppState, limit: usize, offset:
             "id": slug,
             "slug": slug,
             "contractAddress": ca,
-            "question": row.get("title").and_then(Value::as_str).unwrap_or(slug),
+            "question": row.get("title").and_then(Value::as_str).unwrap_or(&slug),
             "description": row.get("description").and_then(Value::as_str).unwrap_or(""),
             "category": row.get("category").and_then(Value::as_str).unwrap_or("General"),
             "yesPrice": (yes_price * 10000.0).round() / 10000.0,
@@ -768,24 +1031,7 @@ pub(crate) async fn compute_markets_list(state: &AppState, limit: usize, offset:
         }));
     }
 
-    let gamma_path = format!(
-        "/markets?limit={limit}&active=true&closed=false&order=volume&ascending=false&offset={offset}"
-    );
-    if let Ok(Value::Array(pm_list)) = arc::fetch_gamma(state, &gamma_path).await {
-        for mut j in pm_list {
-            let slug = j
-                .get("slug")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            let cached = state.puls_cache.market_by_slug(&slug);
-            let cached_archived = cached
-                .as_ref()
-                .and_then(|c| c.get("archived").and_then(Value::as_bool))
-                == Some(true);
-            if cached_archived || arc::is_stale_gamma_market(&j, &slug, now_sec) {
-                continue;
-            }
+    for (mut j, cached) in gamma_rows {
             let Some(obj) = j.as_object_mut() else {
                 continue;
             };
@@ -802,7 +1048,7 @@ pub(crate) async fn compute_markets_list(state: &AppState, limit: usize, offset:
                 resolved = c.get("resolved").and_then(Value::as_bool).unwrap_or(false);
                 outcome = c.get("outcome").cloned().unwrap_or(Value::Null);
                 if let Some(ca) = contract_addr.as_str()
-                    && let Ok(info) = arc::get_market_info_cached(state, ca).await
+                    && let Some(info) = info_map.get(&ca.trim().to_lowercase())
                 {
                     let py = (info.yes_outstanding as f64) / 1_000_000.0;
                     let pn = (info.no_outstanding as f64) / 1_000_000.0;
@@ -894,7 +1140,6 @@ pub(crate) async fn compute_markets_list(state: &AppState, limit: usize, offset:
             obj.insert("ended".to_string(), Value::Bool(false));
             obj.insert("acceptingOrders".to_string(), Value::Bool(accepting));
             merged.push(j);
-        }
     }
 
     for item in &mut merged {
@@ -945,7 +1190,7 @@ pub(crate) async fn compute_markets_list(state: &AppState, limit: usize, offset:
             gamma_img_map.insert(s.to_string(), im.to_string());
         }
     }
-    let mut lookups_used = 0usize;
+    let mut missing_topics: Vec<(String, String)> = Vec::new();
     for item in &mut merged {
         let Some(obj) = item.as_object_mut() else {
             continue;
@@ -964,17 +1209,39 @@ pub(crate) async fn compute_markets_list(state: &AppState, limit: usize, offset:
             obj.insert("image".to_string(), Value::String(found.clone()));
             continue;
         }
-        if lookups_used < 10 {
-            lookups_used += 1;
-            let q_txt = obj.get("question").and_then(Value::as_str).unwrap_or("");
-            let cat_txt = obj.get("category").and_then(Value::as_str).unwrap_or("");
-            if let Some(resolved_img) = resolve_topic_thumbnail(state, q_txt, cat_txt).await {
-                obj.insert("image".to_string(), Value::String(resolved_img));
+        let q_txt = obj.get("question").and_then(Value::as_str).unwrap_or("");
+        let cat_txt = obj.get("category").and_then(Value::as_str).unwrap_or("");
+        let topic = extract_image_topic(q_txt, cat_txt);
+        if !topic.is_empty() {
+            let cache_key = format!(
+                "v1:img:topic:{}",
+                topic.to_ascii_lowercase().replace(' ', "_")
+            );
+            if let Some(hit) = state.valkey.get_l1_fresh(&cache_key) {
+                if let Some(img) = hit.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                    obj.insert("image".to_string(), Value::String(img.to_string()));
+                }
+            } else if missing_topics.len() < 10 {
+                missing_topics.push((q_txt.to_string(), cat_txt.to_string()));
             }
         }
     }
+    // Warm uncached topic thumbnails asynchronously so /api/markets never blocks on Wikipedia.
+    if !missing_topics.is_empty() {
+        let st_bg = Arc::clone(state);
+        tokio::spawn(async move {
+            let mut set = tokio::task::JoinSet::new();
+            for (q_txt, cat_txt) in missing_topics {
+                let st_i = Arc::clone(&st_bg);
+                set.spawn(async move {
+                    let _ = resolve_topic_thumbnail(&st_i, &q_txt, &cat_txt).await;
+                });
+            }
+            while set.join_next().await.is_some() {}
+        });
+    }
 
-    Value::Array(merged)
+    Value::Array(merged.into_iter().map(slim_market_json).collect())
 }
 
 fn extract_image_topic(question: &str, category: &str) -> String {
@@ -1486,6 +1753,60 @@ async fn market_price_history(
     Extension(state): Extension<Arc<AppState>>,
     Query(q): Query<SlugQuery>,
 ) -> Response {
+    let clob_token = q
+        .clob_token_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 128 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .map(str::to_string);
+
+    if let Some(token_id) = clob_token {
+        let ck = format!("v1:clob:hist:{token_id}");
+        let st = Arc::clone(&state);
+        let slug_opt = q.slug.clone().unwrap_or_default();
+        let wire = state
+            .valkey
+            .get_or_swr_wire_if(
+                &ck,
+                300,
+                1800,
+                |v| v.get("points").and_then(Value::as_array).is_some_and(|a| !a.is_empty()),
+                move || async move {
+                    let url = format!(
+                        "https://clob.polymarket.com/prices-history?market={token_id}&interval=1d&fidelity=60"
+                    );
+                    let mut points: Vec<Value> = Vec::new();
+                    if let Ok(resp) = st
+                        .http
+                        .get(&url)
+                        .timeout(Duration::from_secs(6))
+                        .send()
+                        .await
+                        && resp.status().is_success()
+                        && let Ok(val) = resp.json::<Value>().await
+                        && let Some(hist) = val.get("history").and_then(Value::as_array)
+                    {
+                        for item in hist {
+                            if let Some(p) = item.get("p").and_then(Value::as_f64) {
+                                let t = item.get("t").and_then(Value::as_i64).unwrap_or(0);
+                                points.push(json!({
+                                    "t": t,
+                                    "yesPrice": p.clamp(0.0, 1.0),
+                                }));
+                            }
+                        }
+                    }
+                    json!({
+                        "slug": slug_opt,
+                        "clobTokenId": token_id,
+                        "points": points,
+                    })
+                },
+            )
+            .await;
+        return json_response_wire(StatusCode::OK, &wire);
+    }
+
     let Some(slug) = q.slug.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
         return json_response(
             StatusCode::BAD_REQUEST,
@@ -1495,52 +1816,57 @@ async fn market_price_history(
     let hours = q.hours.unwrap_or(168).clamp(1, 24 * 90);
     let Some(cached) = state.puls_cache.market_by_slug(slug) else {
         return json_response(
-            StatusCode::NOT_FOUND,
-            &json!({ "error": "Market not deployed" }),
+            StatusCode::OK,
+            &json!({ "slug": slug, "contractAddress": Value::Null, "hours": hours, "points": [] }),
         );
     };
     let ca = cached
         .get("contract_address")
         .and_then(Value::as_str)
-        .unwrap_or("");
-    let since = chrono::Utc::now() - chrono::Duration::hours(hours);
-
-    let mut points: Vec<Value> = Vec::new();
-    if let Some(pool) = state.pg.as_ref()
-        && let Ok(rows) = sqlx::query_as::<
-            _,
-            (
-                String,
-                Option<f64>,
-                Option<f64>,
-                chrono::DateTime<chrono::Utc>,
-            ),
-        >(
-            "SELECT side, entry_price::float8, usdc_amount::float8, created_at \
-             FROM trades WHERE market_id = $1 AND state = 'COMPLETE' AND created_at >= $2 \
-             ORDER BY created_at ASC LIMIT 2000",
-        )
-        .bind(ca)
-        .bind(since)
-        .fetch_all(pool)
-        .await
-    {
-        for (side, ep, amt, created_at) in rows {
-            if let Some(p) = ep {
-                let yes_price = if side == "NO" { 1.0 - p } else { p }.clamp(0.0, 1.0);
-                points.push(json!({
-                    "t": created_at.timestamp(),
-                    "yesPrice": yes_price,
-                    "volume": amt.unwrap_or(0.0),
-                }));
+        .unwrap_or("")
+        .to_string();
+    let ck = format!("v1:mkt:hist:{slug}:{hours}");
+    let slug_owned = slug.to_string();
+    let st = Arc::clone(&state);
+    let wire = state
+        .valkey
+        .get_or_swr_wire(&ck, 30, 300, move || async move {
+            let since = chrono::Utc::now() - chrono::Duration::hours(hours);
+            let mut points: Vec<Value> = Vec::new();
+            if let Some(pool) = st.pg.as_ref()
+                && let Ok(rows) = sqlx::query_as::<
+                    _,
+                    (
+                        String,
+                        Option<f64>,
+                        Option<f64>,
+                        chrono::DateTime<chrono::Utc>,
+                    ),
+                >(
+                    "SELECT side, entry_price::float8, usdc_amount::float8, created_at \
+                     FROM trades WHERE market_id = $1 AND state = 'COMPLETE' AND created_at >= $2 \
+                     ORDER BY created_at ASC LIMIT 2000",
+                )
+                .bind(&ca)
+                .bind(since)
+                .fetch_all(pool)
+                .await
+            {
+                for (side, ep, amt, created_at) in rows {
+                    if let Some(p) = ep {
+                        let yes_price = if side == "NO" { 1.0 - p } else { p }.clamp(0.0, 1.0);
+                        points.push(json!({
+                            "t": created_at.timestamp(),
+                            "yesPrice": yes_price,
+                            "volume": amt.unwrap_or(0.0),
+                        }));
+                    }
+                }
             }
-        }
-    }
-
-    json_response(
-        StatusCode::OK,
-        &json!({ "slug": slug, "contractAddress": ca, "hours": hours, "points": points }),
-    )
+            json!({ "slug": slug_owned, "contractAddress": ca, "hours": hours, "points": points })
+        })
+        .await;
+    json_response_wire(StatusCode::OK, &wire)
 }
 
 async fn market_resolve(
@@ -1618,7 +1944,7 @@ async fn market_resolve(
                 events::MARKET_RESOLVED,
                 json!({ "slug": slug, "outcome": info.outcome }),
             );
-            state.valkey.del_prefix("v1:markets:").await;
+            state.valkey.mark_stale_prefix("v1:markets:");
             return json_response(
                 StatusCode::OK,
                 &json!({ "ok": true, "alreadyResolved": true, "slug": slug, "outcome": info.outcome }),
@@ -1649,7 +1975,7 @@ async fn market_resolve(
                 events::MARKET_RESOLVED,
                 json!({ "slug": slug, "outcome": outcome, "txHash": tx_hash }),
             );
-            state.valkey.del_prefix("v1:markets:").await;
+            state.valkey.mark_stale_prefix("v1:markets:");
             json_response(
                 StatusCode::OK,
                 &json!({ "ok": true, "txHash": tx_hash, "state": "COMPLETE", "slug": slug, "outcome": outcome }),
@@ -2575,6 +2901,7 @@ async fn trade_recent(
 
     let Some(pool) = state.pg.as_ref() else {
         let mut cached = state.puls_cache.recent_trades(limit as usize);
+        cached.reverse();
         if let Some(ref qt) = q_clean {
             let low = qt.to_ascii_lowercase();
             cached.retain(|t| {
@@ -2603,24 +2930,42 @@ async fn trade_recent(
                 ids.push(ca.to_lowercase());
             }
         }
-        if let Ok(rows) = sqlx::query(
-            "SELECT * FROM trades WHERE LOWER(market_id) = ANY($1) ORDER BY created_at DESC LIMIT $2",
-        )
-        .bind(&ids)
-        .bind(limit)
-        .fetch_all(pool)
-        .await
-        {
-            let arr: Vec<Value> = rows.iter().map(crate::db::pg_row_to_json).collect();
-            return json_response(StatusCode::OK, &Value::Array(arr));
-        }
+        let ck = format!("v1:trade:recent:m:{}:{limit}", ids.join(","));
+        let st = Arc::clone(&state);
+        let arr = state
+            .valkey
+            .get_or_swr_if(
+                &ck,
+                5,
+                60,
+                |v| v.as_array().is_some_and(|a| !a.is_empty()),
+                move || async move {
+                    let Some(p) = st.pg.as_ref() else {
+                        return Value::Array(Vec::new());
+                    };
+                    if let Ok(rows) = sqlx::query(
+                        "SELECT * FROM trades WHERE LOWER(market_id) = ANY($1) ORDER BY created_at DESC LIMIT $2",
+                    )
+                    .bind(&ids)
+                    .bind(limit)
+                    .fetch_all(p)
+                    .await
+                    {
+                        Value::Array(rows.iter().map(crate::db::pg_row_to_json).collect())
+                    } else {
+                        Value::Array(Vec::new())
+                    }
+                },
+            )
+            .await;
+        return json_response(StatusCode::OK, &arr);
     }
 
     if let Some(ref qt) = q_clean
         && let Ok(rows) = sqlx::query(
             "SELECT * FROM trades WHERE question ILIKE $1 ORDER BY created_at DESC LIMIT $2",
         )
-        .bind(format!("%{}%", &qt[..qt.len().min(50)]))
+        .bind(format!("%{}%", qt.chars().take(50).collect::<String>()))
         .bind(limit)
         .fetch_all(pool)
         .await
@@ -2629,13 +2974,27 @@ async fn trade_recent(
         return json_response(StatusCode::OK, &Value::Array(arr));
     }
 
-    match crate::db::fetch_recent_trades(pool, limit).await {
-        Ok(rows) => json_response(StatusCode::OK, &Value::Array(rows)),
-        Err(e) => json_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            &json!({ "error": e.to_string() }),
-        ),
+    let mut cached = state.puls_cache.recent_trades(limit as usize);
+    if !cached.is_empty() {
+        cached.reverse();
+        return json_response(StatusCode::OK, &Value::Array(cached));
     }
+
+    let ck = format!("v1:trade:recent:{limit}");
+    let st = Arc::clone(&state);
+    let arr = state
+        .valkey
+        .get_or_swr(&ck, 3, 60, move || async move {
+            let Some(p) = st.pg.as_ref() else {
+                return Value::Array(st.puls_cache.recent_trades(limit as usize));
+            };
+            match crate::db::fetch_recent_trades(p, limit).await {
+                Ok(rows) => Value::Array(rows),
+                Err(_) => Value::Array(st.puls_cache.recent_trades(limit as usize)),
+            }
+        })
+        .await;
+    json_response(StatusCode::OK, &arr)
 }
 
 async fn limit_order_place(
@@ -3201,13 +3560,14 @@ async fn portfolio_get(
 }
 
 async fn stats_get(Extension(state): Extension<Arc<AppState>>) -> Response {
-    if let Some(hit) = state.valkey.get_json("v1:/api/stats").await {
-        return json_response(StatusCode::OK, &hit);
-    }
-
-    let data = compute_stats(&state).await;
-    state.valkey.set_json("v1:/api/stats", &data, 30).await;
-    json_response(StatusCode::OK, &data)
+    let st = Arc::clone(&state);
+    let wire = state
+        .valkey
+        .get_or_swr_wire("v1:/api/stats", 15, 300, move || async move {
+            compute_stats(&st).await
+        })
+        .await;
+    json_response_wire(StatusCode::OK, &wire)
 }
 
 pub(crate) async fn compute_stats(state: &AppState) -> Value {
@@ -3328,6 +3688,17 @@ pub(crate) async fn compute_stats(state: &AppState) -> Value {
 }
 
 async fn live_get(Extension(state): Extension<Arc<AppState>>) -> Response {
+    let st = Arc::clone(&state);
+    let wire = state
+        .valkey
+        .get_or_swr_wire("v1:/api/live", 10, 300, move || async move {
+            compute_live(&st).await
+        })
+        .await;
+    json_response_wire(StatusCode::OK, &wire)
+}
+
+pub(crate) async fn compute_live(state: &AppState) -> Value {
     let mut trades = 0_i64;
     let mut users = 0_i64;
     let mut markets = state.puls_cache.all_markets().len() as i64;
@@ -3336,13 +3707,15 @@ async fn live_get(Extension(state): Extension<Arc<AppState>>) -> Response {
 
     if let Some(pool) = state.pg.as_ref() {
         let (t, u, m, n, latest) = tokio::join!(
-            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM trades WHERE state = 'COMPLETE'").fetch_one(pool),
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM trades WHERE state = 'COMPLETE'")
+                .fetch_one(pool),
             sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM wallets").fetch_one(pool),
             sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM deployed_markets").fetch_one(pool),
             sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM x402_payments").fetch_one(pool),
             sqlx::query_as::<_, (String, f64, String, String, chrono::DateTime<chrono::Utc>)>(
                 "SELECT side, usdc_amount::float8, user_id, question, created_at FROM trades WHERE state = 'COMPLETE' ORDER BY created_at DESC LIMIT 1"
-            ).fetch_optional(pool),
+            )
+            .fetch_optional(pool),
         );
         trades = t.unwrap_or(0);
         users = u.unwrap_or(0);
@@ -3360,17 +3733,14 @@ async fn live_get(Extension(state): Extension<Arc<AppState>>) -> Response {
         }
     }
 
-    json_response(
-        StatusCode::OK,
-        &json!({
-            "trades": trades,
-            "users": users,
-            "markets": markets,
-            "nanopayments": nanopayments,
-            "last": last,
-            "ts": epoch_ms(),
-        }),
-    )
+    json!({
+        "trades": trades,
+        "users": users,
+        "markets": markets,
+        "nanopayments": nanopayments,
+        "last": last,
+        "ts": epoch_ms(),
+    })
 }
 
 async fn economy_feed(
@@ -3378,6 +3748,18 @@ async fn economy_feed(
     Query(q): Query<EconomyQuery>,
 ) -> Response {
     let limit = q.limit.unwrap_or(30).clamp(1, 100) as i64;
+    let ck = format!("v1:economy:feed:{limit}");
+    let st = Arc::clone(&state);
+    let wire = state
+        .valkey
+        .get_or_swr_wire(&ck, 15, 300, move || async move {
+            compute_economy_feed(&st, limit).await
+        })
+        .await;
+    json_response_wire(StatusCode::OK, &wire)
+}
+
+pub(crate) async fn compute_economy_feed(state: &AppState, limit: i64) -> Value {
     let mut feed = Vec::new();
     if let Some(pool) = state.pg.as_ref()
         && let Ok(rows) = sqlx::query(
@@ -3420,11 +3802,10 @@ async fn economy_feed(
         }
     }
     let count = feed.len();
-    json_response(
-        StatusCode::OK,
-        &json!({ "feed": feed, "totalCount": count, "source": "x402_payments" }),
-    )
+    json!({ "feed": feed, "totalCount": count, "source": "x402_payments" })
 }
+
+const LEADERBOARD_MASTER_KEY: &str = "lb:v3:master_all";
 
 async fn leaderboard_get(
     Extension(state): Extension<Arc<AppState>>,
@@ -3433,11 +3814,62 @@ async fn leaderboard_get(
     let sort = q.sort.unwrap_or_else(|| "volume".to_string());
     let kind = q.kind.unwrap_or_else(|| "all".to_string());
     let limit = q.limit.unwrap_or(50).clamp(1, 500) as usize;
-    let ck = format!("lb:v2:{sort}:{kind}:{limit}");
-    if let Some(hit) = state.leaderboard_cache.get(&ck).await {
-        return json_response(StatusCode::OK, &hit);
-    }
+    let ck = format!("lb:v3:{sort}:{kind}:{limit}");
+    let st = Arc::clone(&state);
+    let wire = state
+        .valkey
+        .get_or_swr_wire_if(
+            &ck,
+            30,
+            600,
+            |v| v.as_array().is_some_and(|a| !a.is_empty()),
+            move || async move {
+                let st_m = Arc::clone(&st);
+                let master = st
+                    .valkey
+                    .get_or_swr_if(
+                        LEADERBOARD_MASTER_KEY,
+                        45,
+                        600,
+                        |v| v.as_array().is_some_and(|a| !a.is_empty()),
+                        move || async move { compute_leaderboard_master(&st_m).await },
+                    )
+                    .await;
+                slice_leaderboard(&master, &sort, &kind, limit)
+            },
+        )
+        .await;
+    json_response_wire(StatusCode::OK, &wire)
+}
 
+fn slice_leaderboard(master: &Value, sort: &str, kind: &str, limit: usize) -> Value {
+    let Some(items) = master.as_array() else {
+        return Value::Array(Vec::new());
+    };
+    let mut out: Vec<Value> = items
+        .iter()
+        .filter(|row| {
+            let is_agent = row.get("isAgent").and_then(Value::as_bool).unwrap_or(false);
+            !((kind == "humans" && is_agent) || (kind == "agents" && !is_agent))
+        })
+        .cloned()
+        .collect();
+    out.sort_by(|a, b| {
+        if sort == "pnl" {
+            let pa = a.get("pnl").and_then(Value::as_f64).unwrap_or(0.0);
+            let pb = b.get("pnl").and_then(Value::as_f64).unwrap_or(0.0);
+            pb.total_cmp(&pa)
+        } else {
+            let va = a.get("volume").and_then(Value::as_f64).unwrap_or(0.0);
+            let vb = b.get("volume").and_then(Value::as_f64).unwrap_or(0.0);
+            vb.total_cmp(&va)
+        }
+    });
+    out.truncate(limit);
+    Value::Array(out)
+}
+
+pub(crate) async fn compute_leaderboard_master(state: &AppState) -> Value {
     let mut resolved_outcome: HashMap<String, bool> = HashMap::new();
     for m in state.puls_cache.all_markets() {
         if m.get("resolved").and_then(Value::as_bool) == Some(true)
@@ -3471,33 +3903,40 @@ async fn leaderboard_get(
     let mut profiles: HashMap<String, ProfileRow> = HashMap::new();
 
     if let Some(pool) = state.pg.as_ref() {
-        if let Ok(drows) = sqlx::query_as::<_, (String, bool)>(
-            "SELECT LOWER(contract_address), outcome FROM deployed_markets \
-             WHERE resolved = TRUE AND outcome IS NOT NULL",
-        )
-        .fetch_all(pool)
-        .await
-        {
+        // Execute all 3 Postgres queries concurrently instead of sequentially.
+        let (drows_res, trows_res, prows_res) = tokio::join!(
+            sqlx::query_as::<_, (String, bool)>(
+                "SELECT LOWER(contract_address), outcome FROM deployed_markets \
+                 WHERE resolved = TRUE AND outcome IS NOT NULL",
+            )
+            .fetch_all(pool),
+            async {
+                let mut tx = crate::db::begin_aggregate_read(pool).await?;
+                let rows = sqlx::query_as::<_, (String, Option<String>, Option<String>, i64, f64, f64)>(
+                    "SELECT user_id, LOWER(COALESCE(market_id, '')), UPPER(COALESCE(side, '')), \
+                     COUNT(*)::bigint, SUM(ABS(COALESCE(usdc_amount, 0)))::float8, \
+                     SUM(COALESCE(usdc_amount, 0))::float8 \
+                     FROM trades WHERE state = 'COMPLETE' \
+                     GROUP BY user_id, LOWER(COALESCE(market_id, '')), UPPER(COALESCE(side, ''))",
+                )
+                .fetch_all(&mut *tx)
+                .await?;
+                tx.commit().await?;
+                Ok::<_, sqlx::Error>(rows)
+            },
+            sqlx::query_as::<_, (String, Option<String>, Option<String>, Option<String>)>(
+                "SELECT user_id, display_name, avatar_url, bio FROM profiles",
+            )
+            .fetch_all(pool),
+        );
+
+        if let Ok(drows) = drows_res {
             for (ca, out_bool) in drows {
                 resolved_outcome.entry(ca).or_insert(out_bool);
             }
         }
-        if let Ok(rows) =
-            sqlx::query_as::<_, (String, Option<String>, Option<String>, i64, f64, f64)>(
-                "SELECT user_id, LOWER(COALESCE(market_id, '')), UPPER(COALESCE(side, '')), \
-             COUNT(*)::bigint, SUM(ABS(COALESCE(usdc_amount, 0)))::float8, \
-             SUM(COALESCE(usdc_amount, 0))::float8 \
-             FROM trades WHERE state = 'COMPLETE' \
-             GROUP BY user_id, LOWER(COALESCE(market_id, '')), UPPER(COALESCE(side, ''))",
-            )
-            .fetch_all(pool)
-            .await
-        {
+        if let Ok(rows) = trows_res {
             for (uid, market_key, side, cnt, abs_vol, signed_vol) in rows {
-                let is_agent = uid == "house_pulse" || uid.starts_with("agent_");
-                if (kind == "humans" && is_agent) || (kind == "agents" && !is_agent) {
-                    continue;
-                }
                 let entry = agg.entry(uid).or_default();
                 entry.trades_count += cnt;
                 entry.volume += abs_vol;
@@ -3522,21 +3961,14 @@ async fn leaderboard_get(
                 }
             }
         }
-
-        if let Ok(prows) = sqlx::query_as::<
-            _,
-            (String, Option<String>, Option<String>, Option<String>),
-        >("SELECT user_id, display_name, avatar_url, bio FROM profiles")
-        .fetch_all(pool)
-        .await
-        {
+        if let Ok(prows) = prows_res {
             for (uid, dn, av, bio) in prows {
                 profiles.insert(uid, (dn, av, bio));
             }
         }
     }
 
-    let mut out: Vec<Value> = agg
+    let out: Vec<Value> = agg
         .into_iter()
         .map(|(uid, st)| {
             let is_agent = uid == "house_pulse" || uid.starts_with("agent_");
@@ -3580,22 +4012,7 @@ async fn leaderboard_get(
         })
         .collect();
 
-    out.sort_by(|a, b| {
-        if sort == "pnl" {
-            let pa = a.get("pnl").and_then(Value::as_f64).unwrap_or(0.0);
-            let pb = b.get("pnl").and_then(Value::as_f64).unwrap_or(0.0);
-            pb.total_cmp(&pa)
-        } else {
-            let va = a.get("volume").and_then(Value::as_f64).unwrap_or(0.0);
-            let vb = b.get("volume").and_then(Value::as_f64).unwrap_or(0.0);
-            vb.total_cmp(&va)
-        }
-    });
-    out.truncate(limit);
-
-    let arr = Value::Array(out);
-    state.leaderboard_cache.set(ck, arr.clone()).await;
-    json_response(StatusCode::OK, &arr)
+    Value::Array(out)
 }
 
 async fn profile_get(
@@ -3827,6 +4244,14 @@ async fn webhook_quicknode(
     json_response(StatusCode::OK, &json!({ "ok": true, "processed": count }))
 }
 
+type ImageCacheMap = HashMap<String, (Instant, String, Bytes)>;
+
+fn image_proxy_cache() -> &'static std::sync::Mutex<ImageCacheMap> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<ImageCacheMap>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
 async fn image_proxy(
     Extension(state): Extension<Arc<AppState>>,
     Query(q): Query<ImageProxyQuery>,
@@ -3861,6 +4286,29 @@ async fn image_proxy(
             url = decoded;
         }
     }
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            &json!({ "error": "URL must start with http:// or https://" }),
+        );
+    }
+
+    // Serve hot thumbnails from bounded L1 byte cache (<1ms vs 600ms upstream S3 fetch).
+    if let Ok(g) = image_proxy_cache().lock()
+        && let Some((ts, ct, bytes)) = g.get(&url)
+        && ts.elapsed() < Duration::from_secs(1800)
+    {
+        let mut out = Response::new(axum::body::Body::from(bytes.clone()));
+        *out.status_mut() = StatusCode::OK;
+        if let Ok(hv) = HeaderValue::from_str(ct) {
+            out.headers_mut().insert(header::CONTENT_TYPE, hv);
+        }
+        out.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=31536000, immutable"),
+        );
+        return out;
+    }
 
     let Ok(resp) = state
         .http
@@ -3874,7 +4322,7 @@ async fn image_proxy(
         .await
     else {
         return json_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
+            StatusCode::BAD_GATEWAY,
             &json!({ "error": "Failed to proxy image" }),
         );
     };
@@ -3892,6 +4340,20 @@ async fn image_proxy(
         .unwrap_or("image/png")
         .to_string();
     let bytes = resp.bytes().await.unwrap_or_default();
+    if !bytes.is_empty() && bytes.len() <= 512 * 1024
+        && let Ok(mut g) = image_proxy_cache().lock()
+    {
+        if g.len() >= 256 {
+            let now = Instant::now();
+            g.retain(|_, (ts, _, _)| now.duration_since(*ts) < Duration::from_secs(1800));
+            if g.len() >= 256
+                && let Some(oldest) = g.iter().min_by_key(|(_, (ts, _, _))| *ts).map(|(k, _)| k.clone())
+            {
+                g.remove(&oldest);
+            }
+        }
+        g.insert(url, (Instant::now(), ct.clone(), bytes.clone()));
+    }
     let mut out = Response::new(axum::body::Body::from(bytes));
     *out.status_mut() = StatusCode::OK;
     if let Ok(hv) = HeaderValue::from_str(&ct) {
@@ -3899,7 +4361,7 @@ async fn image_proxy(
     }
     out.headers_mut().insert(
         header::CACHE_CONTROL,
-        HeaderValue::from_static("public, max-age=31536000"),
+        HeaderValue::from_static("public, max-age=31536000, immutable"),
     );
     out
 }
