@@ -19,7 +19,7 @@ base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 dotenvy = "0.15"
 hex = "0.4"
-hmac = "0.12"
+hmac = "0.13"
 jsonwebtoken = "9"
 rand = "0.8"
 redis = { version = "0.27", default-features = false, features = ["acl", "streams", "script", "tokio-comp", "tokio-rustls-comp", "tls-rustls-webpki-roots", "tls-rustls-insecure", "connection-manager", "disable-client-setinfo"] }
